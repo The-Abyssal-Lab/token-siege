@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "art-preview",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["C:/Users/vince/AppData/Local/Temp/claude/f5fc18871d7d53b9/a665836b-f499-4499-a8a0-bf4a061538da/scratchpad/render/serve.mjs"],
+      "port": 4917
+    },
+    {
+      "name": "design-preview",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [".claude/preview/serve.mjs"],
+      "port": 4931
+    }
+  ]
+}

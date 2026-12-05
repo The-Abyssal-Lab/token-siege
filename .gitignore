@@ -1,0 +1,8 @@
+# Personal Claude Code settings (not shared)
+.claude/settings.local.json
+
+# Throwaway design previews (large, regenerated on demand)
+.claude/preview/
+
+# Dependencies
+node_modules/

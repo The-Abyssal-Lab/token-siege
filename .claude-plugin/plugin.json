@@ -1,0 +1,8 @@
+{
+  "name": "token-siege",
+  "version": "0.1.0",
+  "description": "Turns your Claude usage into a pixel-art tower-defense game: every prompt sends a monster at your tower.",
+  "author": { "name": "vinny344" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}
