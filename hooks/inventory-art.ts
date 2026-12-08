@@ -68,6 +68,7 @@ const FIXED: Record<string, string> = { o: INK, m: '#8a8296', n: '#4a4f6a', g: '
 const TINTS: Record<InventorySource | 'other', readonly [string, string, string]> = {
   mine: ['#f9b8de', '#f18acb', '#d65ca9'],
   project: ['#f9dd9a', '#f5c76b', '#c9963a'],
+  plugin: ['#a8eef2', '#5fd3dc', '#2f9aa3'],
   other: ['#c9c4d6', '#a09ab0', '#6f6985'],
 }
 

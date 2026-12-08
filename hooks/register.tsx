@@ -16,7 +16,6 @@ import {
   askClear,
   askBeforeSend,
   askReprompt,
-  askSkillAi,
   askWhy,
   cancelAi,
   cancelClear,
@@ -33,6 +32,7 @@ import {
   rest,
   runAi,
   runSkillAi,
+  skillAiEstimateFor,
   STORE_HISTORY,
   togglePane,
   warmUp,
@@ -93,8 +93,8 @@ const backgroundA = atom({ plugin: 'token-siege', key: 'background' } as const, 
 /** The Battle log's AI answers (actions.ts writes them), by blow id: WHY? and "Re-prompt it". */
 const whyAiA = atom({ plugin: 'token-siege', key: 'whyAi' } as const, {} as Record<string, WhyAi>, { shape: 'why-ai-2' })
 const repromptAiA = atom({ plugin: 'token-siege', key: 'repromptAi' } as const, {} as Record<string, RepromptAi>, { shape: 'reprompt-ai-1' })
-/** The drawer's "More tips with AI", for the skill it names (actions.ts writes it). */
-const skillAiA = atom({ plugin: 'token-siege', key: 'skillAi' } as const, null as SkillAi | null, { shape: 'skill-ai-1' })
+/** The drawer's "More tips with Haiku", for the skill it names (actions.ts writes it). */
+const skillAiA = atom({ plugin: 'token-siege', key: 'skillAi' } as const, null as SkillAi | null, { shape: 'skill-ai-2' })
 
 /** $.store key: tokens per 1% learned, which outlives the session. */
 const STORE_LEARN = 'token-siege.learn'
@@ -746,16 +746,24 @@ export const register: Register = on => {
     const ui = $.ui.resolve(e)
     const inv = await readInventory($)
     const key = await read($, openSkillA)
-    const item = key === null || inv === null ? undefined : [...inv.mine, ...inv.project].find(i => itemKey(i) === key)
+    const item = key === null || inv === null ? undefined : [...inv.mine, ...inv.project, ...inv.plugin].find(i => itemKey(i) === key)
     // The AI tips belong to one skill: another skill's drawer doesn't show them.
-    const ai = await read($, skillAiA)
+    const stored = await read($, skillAiA)
+    const ai = item && stored?.key === itemKey(item) ? stored : null
     return inventoryPane(ui, inv, e.surface !== 'terminal', {
       open: it => void update($, openSkillA, () => itemKey(it)).then(() => cancelSkillAi($)),
       close: () => void update($, openSkillA, () => null).then(() => cancelSkillAi($)),
-      opened: item ? { item, check: await checkSkill($, item), ai: ai?.key === itemKey(item) ? ai : null } : null,
-      askAi: () => void (item && askSkillAi($, item)),
+      opened: item
+        ? {
+            item,
+            check: await checkSkill($, item),
+            ai,
+            // The button's cost: only while the button shows (no tips yet, or a failed run).
+            aiEstimate: ai === null || ai.state === 'failed' ? await skillAiEstimateFor($, item) : null,
+          }
+        : null,
       runAi: () => void (item && runSkillAi($, item)),
-      cancelAi: () => void cancelSkillAi($),
+      copy: text => void copy($, text, e.surface),
     })
   })
 

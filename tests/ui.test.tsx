@@ -298,6 +298,17 @@ test('the Inventory lists your own and the project skills, and a slot opens its 
   on('fs.write', (() => {
     throw new Error('the skill check must not write')
   }) as never)
+  const asked: { prompt: string; maxTokens: number }[] = []
+  on('model.complete', ((_$: unknown, e: { prompt: string; maxTokens: number }) => {
+    asked.push(e)
+    return { value: { isAnswered: true, text: '- Use it before a review.\n- Run `npm test` once first.', usage: AI_USAGE } }
+  }) as never)
+  const copied: string[] = []
+  on('ui.copy', ((_$: unknown, e: { text: string }) => {
+    copied.push(e.text)
+    return { value: { isCopied: true } }
+  }) as never)
+  on('ui.toast', (() => ({ value: undefined })) as never)
 
   for (const surface of ['desktop', 'terminal'] as const) {
     const inv = await $.ui.mount({ ...pane('ts-inventory'), surface })
@@ -311,32 +322,153 @@ test('the Inventory lists your own and the project skills, and a slot opens its 
     // Built-in skills are not the project's: no slot.
     expect(await inv.find({ key: slot('mine-dataviz') })).toBeUndefined()
 
-    // A general skill: healthy with its evidence, and project fit Not applicable.
+    // A general skill: healthy with its evidence. No project fit, no scope findings, no closing note.
     await inv.press({ key: slot('mine-tidy') })
     // The title: the pixel font (capitals) where pictures draw, the name as text in the terminal.
     expect(await shows(inv, surface === 'desktop' ? /^TIDY$/ : /^tidy$/)).toBe(true)
     expect(await shows(inv, /^HEALTHY$/)).toBe(true)
     expect(await shows(inv, /^GENERAL$/)).toBe(true)
-    expect(await shows(inv, /^NOT APPLICABLE$/)).toBe(true)
+    expect(await shows(inv, /NOT APPLICABLE|PROJECT FIT|Project fit/i)).toBe(false)
+    expect(await inv.find({ type: 'Text', text: /^Scope: / })).toBeUndefined()
+    expect(await inv.find({ type: 'Text', text: /asks before it runs/ })).toBeUndefined()
     expect(await inv.find({ type: 'Text', text: /Description says when to use it/ })).toBeDefined()
     expect(await inv.find({ type: 'Text', text: /Names the tools it uses: Bash/ })).toBeDefined()
-    expect(await inv.find({ type: 'Text', text: /~\/\.claude\/skills\/tidy\/SKILL\.md/ })).toBeDefined()
-    expect(await inv.find({ type: 'Text', text: /Nothing was changed/ })).toBeDefined()
+    // The file's facts as label rows under HEALTH and SCOPE, in place of the old details line.
+    expect(await inv.find({ type: 'Text', text: /^~\/\.claude\/skills\/tidy\/SKILL\.md$/ })).toBeDefined()
+    expect(await shows(inv, /^LOADED$/)).toBe(true)
+    expect(await shows(inv, /^[\d,]+ TOKENS$/)).toBe(true)
+    expect(await shows(inv, /^LISTING$/)).toBe(true)
+    expect(await shows(inv, /^120 TOKENS$/)).toBe(true)
+    expect(await inv.find({ type: 'Text', text: /tokens when loaded ·|every session/ })).toBeUndefined()
+    expect(await inv.find({ type: 'Text', text: /A local check|Nothing was changed/ })).toBeUndefined()
     // Its description under the title, not the whole SKILL.md.
     expect(await inv.find({ type: 'Text', text: /^Tidies a change\. Use when a change is ready to commit\.$/ })).toBeDefined()
     expect(await inv.find({ type: 'Markdown' })).toBeUndefined()
     expect(await inv.find({ type: 'Text', text: /Read the diff/ })).toBeUndefined()
+    // More tips with Haiku: its cost on the button, and one press asks, with no confirmation step.
+    const labels = [...(await inv.findAll({ type: 'Svg' })).map(e => e.props.alt), ...(await inv.findAll({ type: 'Button' })).map(e => e.props.label)]
+    expect(labels.filter(l => /More tips/.test(String(l)))).toEqual([expect.stringMatching(/^More tips with Haiku \(~\d+k tokens\)$/)])
+    const before = asked.length
+    await inv.press({ key: 'ai-run' })
+    expect(asked.length).toBe(before + 1)
+    expect(asked.at(-1)!.maxTokens).toBe(2_000)
+    expect(await inv.find({ key: 'ai-cancel' })).toBeUndefined()
+    expect(await inv.find({ type: 'Text', text: /^Use it before a review\.$/ })).toBeDefined()
+    // Each tip copies its sentence alone: no tag, no bullet, no markdown.
+    await inv.press({ key: 'ai1-copy' })
+    expect(copied.at(-1)).toBe('Run `npm test` once first.')
     await inv.press({ key: 'close-skill' })
     expect(await inv.find({ key: slot('mine-tidy') })).toBeDefined()
 
-    // A project skill: one of its two paths is gone, so the fit needs attention, saying which.
+    // A project skill: Project-specific, with no fit check of the paths it names.
     await inv.press({ key: slot('project-siege-art') })
     expect(await shows(inv, /^PROJECT-SPECIFIC$/)).toBe(true)
-    expect(await shows(inv, /^NEEDS ATTENTION$/)).toBe(true)
-    expect(await inv.find({ type: 'Text', text: /1 of 2 not found here: assets\/old\/tower\.png/ })).toBeDefined()
+    expect(await inv.find({ type: 'Text', text: /not found here/ })).toBeUndefined()
     await inv.press({ key: 'close-skill' })
     await inv.unmount()
   }
+})
+
+test('the Inventory also shows skills on disk that the breakdown leaves out, as typed-only ones are', async ($, on) => {
+  engine(on)
+  on('session.root', () => ({ value: 'C:/repo' }))
+  on('env.get', ((_$: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? 'C:/home' : undefined })) as never)
+  on('session.usage', ((_$: unknown, e: { breakdown?: string }, next: (...a: unknown[]) => unknown) =>
+    e.breakdown === 'summary'
+      ? { value: { context: { breakdown: { memoryFiles: [], skills: { skillFrontmatter: [{ name: 'tidy', source: 'userSettings', tokens: 120 }] } } } } }
+      : next(_$, e)) as never)
+  // On disk: tidy (also listed), hand-typed (not listed: `disable-model-invocation`), and a folder with no SKILL.md.
+  const dirs: Record<string, { name: string; kind: 'dir' | 'file' }[]> = {
+    'C:/home/.claude/skills': [{ name: 'tidy', kind: 'dir' }],
+    'C:/repo/.claude/skills': [
+      { name: 'hand-typed', kind: 'dir' },
+      { name: 'empty', kind: 'dir' },
+      { name: 'notes.md', kind: 'file' },
+    ],
+  }
+  const skillFiles = ['C:/home/.claude/skills/tidy/SKILL.md', 'C:/repo/.claude/skills/hand-typed/SKILL.md']
+  on('fs.list', ((_$: unknown, e: { path: string }) => {
+    const entries = dirs[e.path.replace(/\\/g, '/')]
+    if (entries === undefined) throw new Error('ENOENT')
+    return { value: entries }
+  }) as never)
+  on('fs.stat', ((_$: unknown, e: { path: string }) => {
+    if (skillFiles.includes(e.path.replace(/\\/g, '/'))) return { value: { kind: 'file' } }
+    throw new Error('ENOENT')
+  }) as never)
+  on('fs.read', (() => {
+    throw new Error('ENOENT')
+  }) as never)
+
+  const inv = await $.ui.mount({ ...pane('ts-inventory'), surface: 'desktop' })
+  expect(await inv.find({ key: 'open-project-hand-typed' })).toBeDefined()
+  expect(await inv.find({ key: 'open-mine-tidy' })).toBeDefined()
+  expect(await inv.find({ key: 'open-project-empty' })).toBeUndefined()
+  expect(await inv.find({ key: 'open-project-notes.md' })).toBeUndefined()
+  // Listed and on disk: one card, with the listing's tokens.
+  expect(await inv.find({ type: 'Text', text: /^2 skills this project can load$/ })).toBeDefined()
+  await inv.press({ key: 'open-mine-tidy' })
+  expect(await shows(inv, /^120 TOKENS$/)).toBe(true)
+  await inv.unmount()
+})
+
+test("Token Siege's skills show in PLUGIN in any project, its visual-design skill only in a checkout of Token Siege", async ($, on) => {
+  engine(on)
+  let root = 'C:/other'
+  on('session.root', () => ({ value: root }))
+  on('env.get', (() => ({ value: undefined })) as never)
+  const plugin = (name: string, tokens: number) => ({ name: `token-siege:${name}`, source: 'plugin', pluginName: 'token-siege', tokens })
+  on('session.usage', ((_$: unknown, e: { breakdown?: string }, next: (...a: unknown[]) => unknown) =>
+    e.breakdown === 'summary'
+      ? {
+          value: {
+            context: {
+              breakdown: {
+                memoryFiles: [],
+                skills: {
+                  skillFrontmatter: [
+                    plugin('token-siege-identify-prompt-pattern', 90),
+                    plugin('token-siege-visual-design', 140),
+                    // Another plugin's: never listed.
+                    { name: 'other:lint', source: 'plugin', pluginName: 'other', tokens: 50 },
+                  ],
+                },
+              },
+            },
+          },
+        }
+      : next(_$, e)) as never)
+  // token-siege-reprompt is only on disk (typed by hand, so not in the breakdown).
+  on('fs.list', ((_$: unknown, e: { path: string }) => {
+    if (/\/skills$/.test(e.path.replace(/\\/g, '/')) && !e.path.replace(/\\/g, '/').startsWith(root))
+      return { value: [{ name: 'token-siege-reprompt', kind: 'dir' }] }
+    throw new Error('ENOENT')
+  }) as never)
+  on('fs.stat', ((_$: unknown, e: { path: string }) => {
+    const p = e.path.replace(/\\/g, '/')
+    // A checkout of Token Siege holds its dev skill's file.
+    if (p.endsWith('/skills/token-siege-reprompt/SKILL.md') || p === 'C:/ts-worktree/skills/token-siege-visual-design/SKILL.md') return { value: { kind: 'file' } }
+    throw new Error('ENOENT')
+  }) as never)
+  on('fs.read', (() => {
+    throw new Error('ENOENT')
+  }) as never)
+
+  // Another project: the two skills for any project, not the dev one.
+  let inv = await $.ui.mount({ ...pane('ts-inventory'), surface: 'desktop' })
+  expect(await shows(inv, /PLUGIN/)).toBe(true)
+  expect(await inv.find({ key: 'open-plugin-token-siege-identify-prompt-pattern' })).toBeDefined()
+  expect(await inv.find({ key: 'open-plugin-token-siege-reprompt' })).toBeDefined()
+  expect(await inv.find({ key: 'open-plugin-token-siege-visual-design' })).toBeUndefined()
+  expect(await inv.find({ key: 'open-plugin-lint' })).toBeUndefined()
+  await inv.unmount()
+
+  // A checkout of Token Siege (a worktree): the dev skill shows too.
+  root = 'C:/ts-worktree'
+  inv = await $.ui.mount({ ...pane('ts-inventory'), surface: 'desktop' })
+  expect(await inv.find({ key: 'open-plugin-token-siege-visual-design' })).toBeDefined()
+  expect(await inv.find({ key: 'open-plugin-token-siege-reprompt' })).toBeDefined()
+  await inv.unmount()
 })
 
 test('the Battle log says so before any blow', async ($, on) => {

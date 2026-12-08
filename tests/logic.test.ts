@@ -910,17 +910,17 @@ test('the skill check reads the frontmatter and the paths a skill names', async 
   expect(refs.mentioned).toEqual([{ path: 'hooks/views.tsx', line: 2 }])
 })
 
-test('the skill check: healthy only with evidence, and a general skill gets Not applicable', async () => {
+test('the skill check: healthy only with evidence, and a general skill is General', async () => {
   const c = skillCheck(skill(FRONT + BODY))
   expect(c.health.label).toBe('Healthy')
   expect(c.health.findings.some(f => /says when to use it/.test(f.text))).toBe(true)
   expect(c.scope.label).toBe('General')
-  expect(c.fit.label).toBe('Not applicable')
+  expect(Object.keys(c)).not.toContain('fit')
   expect(c.description).toBe('Tidies a change before review. Use when a change is ready to commit.')
   // A clean general skill: no filler tips, and no facts among them.
   expect(c.tips).toEqual([])
-  expect(c.details).toBe(`C:/home/.claude/skills/tidy/SKILL.md · ~${Math.round(BODY.length / 4).toLocaleString('en-US')} tokens when loaded`)
-  expect(c.note).toMatch(/not of how well the skill works/)
+  expect(c.file).toEqual({ path: 'C:/home/.claude/skills/tidy/SKILL.md', loadedTokens: Math.round(BODY.length / 4), listingTokens: null })
+  expect(Object.keys(c)).not.toContain('note')
 })
 
 test('the skill check flags a missing description, a vague one, a short body and conflicts', async () => {
@@ -959,32 +959,29 @@ test('the skill check counts tools only when named as tools', async () => {
   expect(shown.health.findings.some(f => /names no tool or command/.test(f.text))).toBe(false)
 })
 
-test('the skill check: scope and project fit from where it lives and the paths it names', async () => {
+test('the skill check: scope from where it lives and the paths it names', async () => {
   const paths = '\nEdit `hooks/views.tsx`, `hooks/strip.ts` and `assets/scenery.png`.'
   const here = { 'hooks/views.tsx': { skill: false, project: true }, 'hooks/strip.ts': { skill: false, project: true }, 'assets/scenery.png': { skill: false, project: true } }
   const fits = skillCheck(skill(FRONT + BODY + paths, { origin: 'project', exists: here }))
   expect(fits.scope.label).toBe('Project-specific')
-  expect(fits.fit.label).toBe('Healthy')
-  expect(fits.fit.findings[0]!.text).toMatch(/3 of 3 paths found here: hooks\/views\.tsx \(line \d+\)/)
-  // A user skill naming another project's paths: project-specific, and it doesn't fit here.
+  expect(fits.scope.findings.some(f => /Names 3 project paths, e\.g\. hooks\/views\.tsx/.test(f.text))).toBe(true)
+  // A user skill naming another project's paths: still project-specific.
   const none = Object.fromEntries(Object.keys(here).map(k => [k, { skill: false, project: false }]))
   const elsewhere = skillCheck(skill(FRONT + BODY + paths, { exists: none }))
   expect(elsewhere.scope.label).toBe('Project-specific')
-  expect(elsewhere.fit.label).toBe('Risk')
-  // In the project but naming no paths: nothing to compare, so Unknown.
-  expect(skillCheck(skill(FRONT + BODY, { origin: 'plugin' })).fit.label).toBe('Unknown')
+  // In the project's folder, naming no paths: project-specific by where it lives.
+  expect(skillCheck(skill(FRONT + BODY, { origin: 'plugin' })).scope.label).toBe('Project-specific')
   // About one tool, by its description.
   const pdf = skillCheck(skill('---\nname: tidy\ndescription: Fills PDF forms. Use when a PDF form needs filling.\n---\n' + BODY))
   expect(pdf.scope.label).toBe('Tool-specific')
-  expect(pdf.fit.label).toBe('Not applicable')
 })
 
 test('the skill check says Unknown, and where it looked, when the file is not found', async () => {
   const c = skillCheck(skill('', { file: null, tried: ['C:/home/.claude/skills/tidy/SKILL.md'] }))
-  expect([c.health.label, c.scope.label, c.fit.label]).toEqual(['Unknown', 'Unknown', 'Unknown'])
+  expect([c.health.label, c.scope.label]).toEqual(['Unknown', 'Unknown'])
   expect(c.health.findings[0]!.text).toMatch(/Looked in C:\/home\/\.claude\/skills\/tidy\/SKILL\.md/)
   expect(c.description).toBeNull()
-  expect(c.details).toBeNull()
+  expect(c.file).toBeNull()
   expect(c.tips).toEqual([])
 })
 
@@ -994,8 +991,8 @@ test('the skill tips are recommendations drawn from its text, never facts, at mo
   expect(c.tips.map(t => t.kind)).toEqual(['recommendation', 'recommendation'])
   expect(c.tips[0]!.text).toMatch(/nearly every request/)
   expect(c.tips[1]!.text).toMatch(/stops to ask you/)
-  // The facts live in details, not in the tips.
-  expect(c.details).toMatch(/^~\/\.claude\/skills\/tidy\/SKILL\.md · ~[\d,]+ tokens when loaded · listing ~120 tokens every session$/)
+  // The facts live in the file's label rows, not in the tips.
+  expect(c.file).toEqual({ path: '~/.claude/skills/tidy/SKILL.md', loadedTokens: expect.any(Number), listingTokens: 120 })
   expect(c.tips.some(t => /SKILL\.md|tokens|lives at|Load it with/.test(t.text))).toBe(false)
   // A command to try once, cut when long.
   const long = skillCheck(skill(FRONT + BODY + '\nRun `node --import ./x.mjs --experimental-strip-types --no-warnings y.mts`.'))
@@ -1010,7 +1007,7 @@ test('the skill tips are recommendations drawn from its text, never facts, at mo
   expect(pdf.tips).toEqual([{ kind: 'recommendation', text: 'It depends on PDF: check that it’s installed or connected here before counting on it.' }])
 })
 
-test('more tips with AI: the prompt says what it sends, the estimate is rounded up, the answer gives at most three tips', async () => {
+test('more tips with Haiku: the prompt says what it sends, the answer may run to ~2k tokens and gives at most five tips', async () => {
   const p = skillAiPrompt({ name: 'tidy', text: 'Do the thing.', projectName: 'token-siege', names: ['hooks/', 'README.md'] })
   expect(p).toMatch(/<skill>\nDo the thing\.\n<\/skill>/)
   expect(p).toMatch(/"token-siege", whose top level holds: hooks\/, README\.md\./)
@@ -1018,11 +1015,14 @@ test('more tips with AI: the prompt says what it sends, the estimate is rounded 
   expect(skillAiPrompt({ name: 'tidy', text: 'a'.repeat(SKILL_AI_MAX_CHARS + 10), projectName: null, names: [] })).toMatch(/cut to its first 24,000 characters/)
   const est = skillAiEstimate(p)
   expect(est % 500).toBe(0)
+  expect(SKILL_AI_MAX_TOKENS).toBe(2_000)
   expect(est).toBeGreaterThan(1_000 + SKILL_AI_MAX_TOKENS)
-  expect(parseSkillTips('Here you go:\n- **Use it** for reviews.\n- Check `npm test` runs.\n- Adapt the paths.\n- A fourth.')).toEqual([
+  expect(parseSkillTips('Here you go:\n- **Use it** for reviews.\n- Check `npm test` runs.\n- Adapt the paths.\n- A fourth.\n- A fifth.\n- A sixth.')).toEqual([
     'Use it for reviews.',
     'Check `npm test` runs.',
     'Adapt the paths.',
+    'A fourth.',
+    'A fifth.',
   ])
   expect(parseSkillTips('1. One.\n2) Two.')).toEqual(['One.', 'Two.'])
   expect(parseSkillTips('Just one sentence.')).toEqual(['Just one sentence.'])

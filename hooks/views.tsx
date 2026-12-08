@@ -521,6 +521,8 @@ export function towerLogPane(table: ElementTable, d: TowerLogData) {
 const SECTION: Record<InventorySource, { label: string; color: string; gem: string[] }> = {
   mine: { label: 'MINE', color: PINK, gem: ['00100', '01110', '11111', '01110', '00100'] },
   project: { label: 'PROJECT', color: GOLD, gem: ['01110', '11111', '11111', '11111', '01110'] },
+  // Token Siege's own skills, wherever the session is (variant C, 2026-12-08).
+  plugin: { label: 'PLUGIN', color: CYAN, gem: ['10001', '01010', '00100', '01010', '10001'] },
 }
 /**
  * A slot's width in cells, added up so its content fits (see the design
@@ -594,7 +596,6 @@ const LABEL_COLOR: Record<string, string> = {
   'Needs attention': AMBER,
   Risk: RED,
   Unknown: MUTED,
-  'Not applicable': MUTED,
   General: BEIGE,
   'Project-specific': GOLD,
   'Tool-specific': CYAN,
@@ -632,6 +633,20 @@ function LabelRow(ui: ElementTable, key: string, head: string, label: string) {
   )
 }
 
+/** A summary row whose value is plain text, so a long path wraps: FILE. */
+function LabelText(ui: ElementTable, key: string, head: string, value: string) {
+  return (
+    <ui.Box key={key} flexDirection="row" justifyContent="space-between" alignItems="center" gap="md" paddingX="sm" paddingY="xs" backgroundColor={INK}>
+      <ui.Box key="head" flexShrink={0}>
+        {Word(ui, 'head', head, DIM)}
+      </ui.Box>
+      <ui.Box key="value" flexShrink={1}>
+        {Line(ui, 'value', value, BEIGE)}
+      </ui.Box>
+    </ui.Box>
+  )
+}
+
 /** The findings under one dimension's name. */
 function Findings(ui: ElementTable, key: string, name: string, r: Rating<string>) {
   return (
@@ -647,49 +662,42 @@ const TIP_TAG = { issue: ['ISSUE', AMBER], recommendation: ['TRY', '#8ab4f8'], a
 /** The tags' column, in cells: as wide as the widest tag (ISSUE), so every tip's text starts at one edge. */
 const TAG_CELLS = Math.ceil(pixelText('ISSUE', AMBER, NAME_DOT).w / 8)
 
-/** One tip: its pixel tag in a fixed column, then the sentence. */
-function TipRow(ui: ElementTable, key: string, tag: keyof typeof TIP_TAG, text: string) {
+/**
+ * One tip (variant D, 2026-12-08): its pixel tag in a fixed column, the
+ * sentence alone in a dark block, and Copy, which copies that sentence only.
+ */
+function TipRow(ui: ElementTable, key: string, tag: keyof typeof TIP_TAG, text: string, copy: (text: string) => void) {
   const [word, color] = TIP_TAG[tag]
   return (
-    <ui.Box key={key} flexDirection="row" gap="sm" alignItems="flex-start">
+    <ui.Box key={key} flexDirection="row" gap="sm" alignItems="center">
       <ui.Box key="tag" width={TAG_CELLS} flexShrink={0}>
         {Word(ui, 'tag', word, color)}
       </ui.Box>
-      <ui.Box key="text" flexShrink={1}>
-        {Line(ui, 'text', text, BEIGE)}
+      <ui.Box key="block" backgroundColor={INK} padding="md" flexGrow={1} flexShrink={1}>
+        {Line(ui, 'text', text, BEIGE, 'body')}
       </ui.Box>
+      {PixelButton(ui, `${key}-copy`, 'Copy', NORMAL, false, () => copy(text))}
     </ui.Box>
   )
 }
 
 /**
  * The drawer's TIPS card (variant C, roomy, approved): the local tips with
- * ISSUE / TRY tags, then "More tips with AI". Its first press sends nothing:
- * it says what it costs and sends, with Run it / Cancel. The AI's tips join
- * the card with a violet TRY tag: recommendations, never checked.
+ * ISSUE / TRY tags, each copyable, then "More tips with Haiku", its cost on the button: one
+ * press runs it. The AI's tips join the card with a violet TRY tag:
+ * recommendations, never checked.
  */
-function TipsCard(ui: ElementTable, tips: readonly Tip[], ai: SkillAi | null, act: InventoryActions) {
+function TipsCard(ui: ElementTable, tips: readonly Tip[], ai: SkillAi | null, estimate: number | null, act: InventoryActions) {
   const { Box } = ui
   const local = tips.length
-    ? tips.map((t, i) => TipRow(ui, `tip${i}`, t.kind, t.text))
+    ? tips.map((t, i) => TipRow(ui, `tip${i}`, t.kind, t.text, act.copy))
     : [Line(ui, 'none', 'The local check has nothing to suggest for this skill.', MUTED)]
   let aiPart
   if (ai === null || ai.state === 'failed') {
     aiPart = (
       <Box key="ai" flexDirection="row" flexWrap="wrap" gap="md" alignItems="center">
-        {PixelButton(ui, 'ai-ask', 'More tips with AI', NORMAL, false, act.askAi)}
-        {Line(ui, 'ai-note', ai?.state === 'failed' ? ai.why : 'asks before it runs', ai?.state === 'failed' ? RED : MUTED)}
-      </Box>
-    )
-  } else if (ai.state === 'asked') {
-    aiPart = (
-      <Box key="ai" flexDirection="column" gap="md">
-        {Line(ui, 'ai-cost', `This asks ${AI_NAME} (AI) and uses about ${fmtTok(ai.estimate)} tokens from your 5-hour window.`, BEIGE, 'body')}
-        {Line(ui, 'ai-sends', 'Sends this SKILL.md, the project’s name and its top-level file list. Nothing else.', DIM)}
-        <Box key="ai-buttons" flexDirection="row" gap="md" alignItems="center">
-          {PixelButton(ui, 'ai-run', `Run it (~${fmtTok(ai.estimate)} tokens)`, PRIMARY, false, act.runAi)}
-          {PixelButton(ui, 'ai-cancel', 'Cancel', NORMAL, false, act.cancelAi)}
-        </Box>
+        {PixelButton(ui, 'ai-run', `More tips with ${AI_NAME}${estimate === null ? '' : ` (~${fmtTok(estimate)} tokens)`}`, NORMAL, false, act.runAi)}
+        {ai?.state === 'failed' && Line(ui, 'ai-note', ai.why, RED)}
       </Box>
     )
   } else if (ai.state === 'running') aiPart = Line(ui, 'ai', `Asking ${AI_NAME}…`, AI_VIOLET)
@@ -697,7 +705,7 @@ function TipsCard(ui: ElementTable, tips: readonly Tip[], ai: SkillAi | null, ac
     aiPart = (
       <Box key="ai" flexDirection="column" gap="md">
         {Line(ui, 'ai-used', `${AI_NAME} · ${ai.used.toLocaleString('en-US')} tokens used · recommendations, not checked`, AI_VIOLET)}
-        {ai.tips.map((t, i) => TipRow(ui, `ai${i}`, 'ai', t))}
+        {ai.tips.map((t, i) => TipRow(ui, `ai${i}`, 'ai', t, act.copy))}
       </Box>
     )
   return Frame(
@@ -714,11 +722,11 @@ function TipsCard(ui: ElementTable, tips: readonly Tip[], ai: SkillAi | null, ac
 
 /**
  * The skill drawer (layout C, approved): the whole pane while open. Its name
- * as an orange pixel title with CLOSE, the three labels, their findings, the
- * tips. Under the title, the skill's description only: the whole SKILL.md
- * is too long to be worth it here. Every label comes with its findings.
+ * as an orange pixel title with CLOSE, the label rows (HEALTH, SCOPE and the
+ * file's facts: FILE, LOADED, LISTING), the health findings, the tips. Under the title, the skill's description only: the whole SKILL.md
+ * is too long to be worth it here. Only Health lists its findings.
  */
-function SkillDrawer(ui: ElementTable, item: InventoryItem, c: SkillCheck, ai: SkillAi | null, act: InventoryActions) {
+function SkillDrawer(ui: ElementTable, item: InventoryItem, c: SkillCheck, ai: SkillAi | null, aiEstimate: number | null, act: InventoryActions) {
   const close = act.close
   const { Box } = ui
   const title = hasSvg(ui) ? (
@@ -743,21 +751,19 @@ function SkillDrawer(ui: ElementTable, item: InventoryItem, c: SkillCheck, ai: S
         c.description ? BEIGE : MUTED,
         'body',
       )}
-      {c.details && Line(ui, 'details', c.details, MUTED)}
       <Box key="labels" flexDirection="column" gap="xs">
         {LabelRow(ui, 'health', 'HEALTH', c.health.label)}
         {LabelRow(ui, 'scope', 'SCOPE', c.scope.label)}
-        {LabelRow(ui, 'fit', 'PROJECT FIT', c.fit.label)}
+        {c.file && LabelText(ui, 'file', 'FILE', c.file.path)}
+        {c.file && LabelRow(ui, 'loaded', 'LOADED', `${c.file.loadedTokens.toLocaleString('en-US')} tokens`)}
+        {c.file?.listingTokens && LabelRow(ui, 'listing', 'LISTING', `${c.file.listingTokens.toLocaleString('en-US')} tokens`)}
       </Box>
       {Rule(ui)}
       <Box key="assessment" flexDirection="column" gap="md">
         {Word(ui, 'a-head', 'ASSESSMENT', DIM)}
         {Findings(ui, 'health-f', 'Health', c.health)}
-        {Findings(ui, 'scope-f', 'Scope', c.scope)}
-        {Findings(ui, 'fit-f', 'Project fit', c.fit)}
       </Box>
-      {TipsCard(ui, c.tips, ai, act)}
-      {Line(ui, 'note', c.note, MUTED)}
+      {TipsCard(ui, c.tips, ai, aiEstimate, act)}
     </Box>
   )
   return Frame(ui, 'skill-drawer', inner)
@@ -767,11 +773,12 @@ function SkillDrawer(ui: ElementTable, item: InventoryItem, c: SkillCheck, ai: S
 export type InventoryActions = {
   open: (item: InventoryItem) => void
   close: () => void
-  opened: { item: InventoryItem; check: SkillCheck; ai: SkillAi | null } | null
-  /** "More tips with AI" for the open skill: ask (sends nothing), run, cancel. */
-  askAi: () => void
+  /** aiEstimate: about how many tokens "More tips with Haiku" uses, for its button; null when unknown. */
+  opened: { item: InventoryItem; check: SkillCheck; ai: SkillAi | null; aiEstimate: number | null } | null
+  /** "More tips with Haiku" for the open skill: one press runs it. */
   runAi: () => void
-  cancelAi: () => void
+  /** Copy a tip's text, as it is. */
+  copy: (text: string) => void
 }
 
 /** A section's head: gem, label and count in the pixel font, then a rule. */
@@ -798,8 +805,8 @@ function SectionHead(ui: ElementTable, source: InventorySource, count: number) {
 }
 
 /**
- * The Inventory pane: the skills this project can load, the user's own and
- * the project's, each a Tower card with its item; pressing one opens its
+ * The Inventory pane: the skills this project can load, the user's own,
+ * the project's and Token Siege's (PLUGIN), each a Tower card with its item; pressing one opens its
  * drawer, which takes the whole pane until CLOSE. `inv` null: the breakdown
  * couldn't be had.
  */
@@ -809,11 +816,11 @@ export function inventoryPane(table: ElementTable, inv: Inventory | null, hasPic
   if (act.opened)
     return (
       <Box flexDirection="column" padding="xl" gap="xl" backgroundColor={PANE_BG} minHeight="100%">
-        {SkillDrawer(ui, act.opened.item, act.opened.check, act.opened.ai, act)}
+        {SkillDrawer(ui, act.opened.item, act.opened.check, act.opened.ai, act.opened.aiEstimate, act)}
       </Box>
     )
-  const total = inv === null ? 0 : inv.mine.length + inv.project.length
-  const sections = (['mine', 'project'] as const).filter(k => inv !== null && inv[k].length > 0)
+  const total = inv === null ? 0 : inv.mine.length + inv.project.length + inv.plugin.length
+  const sections = (['mine', 'project', 'plugin'] as const).filter(k => inv !== null && inv[k].length > 0)
   return (
     <Box flexDirection="column" padding="xl" gap="xl" backgroundColor={PANE_BG} minHeight="100%">
       <Box key="pane-title" flexDirection="column" gap="sm">

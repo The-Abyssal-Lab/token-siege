@@ -2,15 +2,13 @@
 // SKILL.md, with no AI and no tokens. Pure: the caller reads the file and says
 // which of the paths it names exist (inventory.ts, checkSkill).
 //
-// Three separate answers, each backed by findings that quote the file:
+// Two separate answers, each backed by findings that quote the file:
 // - Health: is the file usable as instructions? Frontmatter and a description
 //   that says when to use it, a body of some substance, no rules that
 //   contradict, linked files that exist, tools named when it asks to run things.
 //   Healthy / Needs attention / Risk.
 // - Scope: General, Project-specific or Tool-specific, from where it lives
 //   and what it names.
-// - Project fit: for a project-specific skill only, whether the paths it
-//   names are in this project. General and tool-specific skills: Not applicable.
 // Unknown whenever there isn't enough to go on (no file, nothing to compare).
 // A heuristic: it reports what it found, never that a skill is good or bad.
 
@@ -22,7 +20,6 @@ export type Finding = { level: Level; text: string; line?: number; todo?: string
 
 export type HealthLabel = 'Healthy' | 'Needs attention' | 'Risk' | 'Unknown'
 export type ScopeLabel = 'General' | 'Project-specific' | 'Tool-specific' | 'Unknown'
-export type FitLabel = 'Healthy' | 'Needs attention' | 'Risk' | 'Unknown' | 'Not applicable'
 
 export type Rating<L> = { label: L; findings: Finding[] }
 
@@ -37,15 +34,12 @@ export const MAX_TIPS = 3
 export type SkillCheck = {
   health: Rating<HealthLabel>
   scope: Rating<ScopeLabel>
-  fit: Rating<FitLabel>
   /** 0–3 tips: verified issues to fix first, then recommendations. Never facts about the file. */
   tips: Tip[]
   /** The frontmatter's description, shown under the drawer's title. Null when unread or missing. */
   description: string | null
-  /** Facts about the file, shown under the description: where it lives, its size, what its listing costs. Null when unread. */
-  details: string | null
-  /** Said under every assessment. */
-  note: string
+  /** Facts about the file, as label rows: where it lives, its tokens when loaded, what its listing costs each session (when known). Null when unread. */
+  file: { path: string; loadedTokens: number; listingTokens: number | null } | null
 }
 
 /** A path the skill names, and its line (1-based). */
@@ -79,14 +73,10 @@ export type SkillCheckInput = {
   exists: Exists
 }
 
-export const NOTE = 'A local check of the file’s text, not of how well the skill works. Nothing was changed.'
-
 /** Under this many words, a body gives Claude little to go on. */
 export const SHORT_WORDS = 50
 /** Over this many tokens (chars / 4), the body is heavy to load. */
 export const LONG_TOKENS = 5_000
-/** A project-specific fit needs at least this share of its paths found. */
-const FIT_SHARE = 0.75
 
 // ---------------------------------------------------------------- reading the file
 
@@ -229,7 +219,7 @@ function healthOf(input: SkillCheckInput, text: string, front: Front, body: stri
   return f
 }
 
-// ---------------------------------------------------------------- scope and fit
+// ---------------------------------------------------------------- scope
 
 /** A tool, service or file format a skill can be about. */
 const TOOL_WORDS =
@@ -260,22 +250,6 @@ function scopeOf(input: SkillCheckInput, text: string, front: Front, refs: Skill
   }
 }
 
-function fitOf(input: SkillCheckInput, scope: ScopeLabel, refs: SkillRefs): Rating<FitLabel> {
-  if (scope === 'Unknown') return { label: 'Unknown', findings: [{ level: 'info', text: 'Not checked: the file could not be read.' }] }
-  if (scope !== 'Project-specific') return { label: 'Not applicable', findings: [{ level: 'info', text: `A ${scope.toLowerCase()} skill isn't meant to match one project.` }] }
-  const paths = refs.mentioned.filter(r => !input.exists[r.path]?.skill)
-  if (paths.length === 0) return { label: 'Unknown', findings: [{ level: 'info', text: 'It names no project paths to compare with this project.' }] }
-  const found = paths.filter(r => input.exists[r.path]?.project)
-  const missing = paths.filter(r => !input.exists[r.path]?.project)
-  const findings: Finding[] = []
-  if (found.length) findings.push({ level: 'ok', text: `${found.length} of ${paths.length} paths found here: ${examples(found)}.`, line: found[0]!.line })
-  if (missing.length)
-    findings.push({ level: found.length ? 'attention' : 'risk', text: `${missing.length} of ${paths.length} not found here: ${examples(missing)}.`, line: missing[0]!.line, todo: `Check whether ${missing[0]!.path} moved, or the skill is for another project.` })
-  const share = found.length / paths.length
-  const label: FitLabel = share >= FIT_SHARE ? 'Healthy' : found.length ? 'Needs attention' : 'Risk'
-  return { label, findings }
-}
-
 // ---------------------------------------------------------------- the check
 
 export function skillCheck(input: SkillCheckInput): SkillCheck {
@@ -285,11 +259,9 @@ export function skillCheck(input: SkillCheckInput): SkillCheck {
     return {
       health: { label: 'Unknown', findings: [unknown] },
       scope: { label: 'Unknown', findings: [unknown] },
-      fit: { label: 'Unknown', findings: [{ level: 'info', text: 'Not checked: the file could not be read.' }] },
       tips: [],
       description: null,
-      details: null,
-      note: NOTE,
+      file: null,
     }
   }
   const text = input.file.text
@@ -299,15 +271,10 @@ export function skillCheck(input: SkillCheckInput): SkillCheck {
   const healthFindings = healthOf(input, text, front, body, refs)
   const health: HealthLabel = healthFindings.some(f => f.level === 'risk') ? 'Risk' : healthFindings.some(f => f.level === 'attention') ? 'Needs attention' : 'Healthy'
   const scope = scopeOf(input, text, front, refs)
-  const fit = fitOf(input, scope.label, refs)
 
-  const tips = tipsOf(front, body, scope, [...healthFindings, ...fit.findings])
-  const details = [
-    input.shownPath ?? input.file.path,
-    `~${Math.round(body.length / 4).toLocaleString('en-US')} tokens when loaded`,
-    ...(input.listingTokens ? [`listing ~${input.listingTokens.toLocaleString('en-US')} tokens every session`] : []),
-  ].join(' · ')
-  return { health: { label: health, findings: healthFindings }, scope, fit, tips, description: front?.fields.description || null, details, note: NOTE }
+  const tips = tipsOf(front, body, scope, healthFindings)
+  const file = { path: input.shownPath ?? input.file.path, loadedTokens: Math.round(body.length / 4), listingTokens: input.listingTokens || null }
+  return { health: { label: health, findings: healthFindings }, scope, tips, description: front?.fields.description || null, file }
 }
 
 // ---------------------------------------------------------------- tips

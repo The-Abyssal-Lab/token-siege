@@ -205,10 +205,10 @@ export async function runAi($: $): Promise<void> {
   )
 }
 
-// ---------------------------------------------------------------- skill drawer: more tips with AI
+// ---------------------------------------------------------------- skill drawer: more tips with Haiku
 
 /** The drawer's AI tips; register.tsx declares it too. */
-export const skillAiA = atom({ plugin: 'token-siege', key: 'skillAi' } as const, null as SkillAi | null, { shape: 'skill-ai-1' })
+export const skillAiA = atom({ plugin: 'token-siege', key: 'skillAi' } as const, null as SkillAi | null, { shape: 'skill-ai-2' })
 
 /** The prompt for a skill: its SKILL.md, the project's name and top-level names. Null when the file can't be read. */
 async function skillAiPromptFor($: $, item: InventoryItem): Promise<string | null> {
@@ -222,20 +222,17 @@ async function skillAiPromptFor($: $, item: InventoryItem): Promise<string | nul
   return skillAiPrompt({ name: item.name, text: file.text, projectName, names })
 }
 
-/** First press: nothing is sent yet. The card shows that it uses AI, about how many tokens, and what it sends. */
-export async function askSkillAi($: $, item: InventoryItem): Promise<void> {
-  const key = itemKey(item)
+/** About how many tokens the button's run uses, for its label. Null when the SKILL.md can't be read. */
+export async function skillAiEstimateFor($: $, item: InventoryItem): Promise<number | null> {
   const prompt = await skillAiPromptFor($, item)
-  await update($, skillAiA, (): SkillAi =>
-    prompt === null ? { key, state: 'failed', why: 'Its SKILL.md could not be read, so nothing was sent.' } : { key, state: 'asked', estimate: skillAiEstimate(prompt) },
-  )
+  return prompt === null ? null : skillAiEstimate(prompt)
 }
 
 export async function cancelSkillAi($: $): Promise<void> {
   await update($, skillAiA, () => null)
 }
 
-/** Run it: one Haiku completion over the skill; the answer shows what it really used. */
+/** One press runs it: one Haiku completion over the skill; the answer shows what it really used. */
 export async function runSkillAi($: $, item: InventoryItem): Promise<void> {
   const key = itemKey(item)
   if ((await read($, skillAiA))?.state === 'running') return

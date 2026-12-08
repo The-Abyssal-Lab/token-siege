@@ -129,9 +129,8 @@ export type AiRead =
   | { state: 'answered'; text: string; used: number; at: number }
   | { state: 'failed'; why: string }
 
-/** "More tips with AI" in the skill drawer, for the skill `key` ("source/name"): asked, running, answered or failed. */
+/** "More tips with Haiku" in the skill drawer, for the skill `key` ("source/name"): running, answered or failed. */
 export type SkillAi = { key: string } & (
-  | { state: 'asked'; estimate: number }
   | { state: 'running' }
   | { state: 'answered'; tips: string[]; used: number; at: number }
   | { state: 'failed'; why: string }
