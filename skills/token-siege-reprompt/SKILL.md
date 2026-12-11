@@ -1,6 +1,6 @@
 ---
 name: token-siege-reprompt
-description: Rewrites a rough prompt so the work takes fewer tokens, without doing the work.
+description: Rewrites a rough prompt so the work takes fewer tokens, without doing the work. Use when you have a draft prompt and want a cheaper version to send before running it.
 argument-hint: <your rough prompt>
 disable-model-invocation: true
 ---
