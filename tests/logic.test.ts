@@ -1156,8 +1156,8 @@ test('what a prompt did, in plain words: steps first, the most next, chores last
 
 test('a used skill is found in the Inventory by its name, a plugin one only as a plugin skill', () => {
   const tidy = { name: 'tidy', source: 'mine' as const, origin: 'user' as const }
-  const art = { name: 'art', source: 'project' as const, origin: 'plugin' as const }
-  const inv = { mine: [tidy], project: [art] }
+  const art = { name: 'art', source: 'plugin' as const, origin: 'plugin' as const }
+  const inv = { mine: [tidy], project: [], plugin: [art] }
   expect(usedSkills(['tidy', 'siege:art', 'tidy', 'pdf'], inv)).toEqual([{ name: 'tidy', item: tidy }, { name: 'art', item: art }, { name: 'pdf', item: null }])
   expect(usedSkills(['other:tidy'], inv)).toEqual([{ name: 'tidy', item: null }])
   expect(usedSkills(['tidy'], null)).toEqual([{ name: 'tidy', item: null }])

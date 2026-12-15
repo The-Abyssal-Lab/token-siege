@@ -6,9 +6,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Blow, Ctx, Life, Rate, RepromptAi, Shield, SkillAi, WhyAi } from '../types'
+import type { Blow, Ctx, Life, PatternsAi, Rate, RepromptAi, Shield, SkillAi, WhyAi } from '../types'
 import { type InventoryItem, itemKey, readSkillFile, skillPlaces } from './inventory'
 import { LOG_AI_MODEL, LOG_AI_SYSTEM, parseWhy, WHY_MAX_TOKENS, whyPrompt } from './log-ai'
+import { parsePatterns, PATTERNS_MAX_TOKENS, PATTERNS_MIN_BLOWS, PATTERNS_SYSTEM, patternsPrompt } from './log-patterns'
 import {
   ASK_WAIT_MS,
   draftOf,
@@ -310,6 +311,29 @@ export async function askReprompt($: $, blow: Blow): Promise<void> {
       ? { state: 'failed', why: "The AI's answer could not be read." }
       : { state: 'answered', ...said, used: realTokens(r.usage), isHidden: false }
   await update($, repromptAiA, all => (all[blow.id]?.state === 'running' ? { ...all, [blow.id]: answer } : all))
+}
+
+/** "Find my patterns", for the blows the log lists (newest first); register.tsx declares it too. */
+const patternsAiA = atom({ plugin: 'token-siege', key: 'patternsAi' } as const, null as PatternsAi | null, { shape: 'patterns-ai-1' })
+
+/** "Find my patterns": asks at once, as WHY? does; a question under way is never asked twice. */
+export async function askPatterns($: $, listed: readonly Blow[]): Promise<void> {
+  if (listed.length < PATTERNS_MIN_BLOWS) return
+  let isMine = false
+  await update($, patternsAiA, had => {
+    isMine = had?.state !== 'running'
+    return isMine ? ({ state: 'running' } as PatternsAi) : had
+  })
+  if (!isMine) return
+  const r = await askLogAi($, PATTERNS_SYSTEM, patternsPrompt(listed), PATTERNS_MAX_TOKENS)
+  const said = r.isAnswered ? parsePatterns(r.text, listed) : null
+  const answer: PatternsAi = !r.isAnswered
+    ? { state: 'failed', why: `No answer from the AI (${r.reason}).` }
+    : said === null
+      ? { state: 'failed', why: "The AI's answer could not be read." }
+      : { state: 'answered', ...said, used: realTokens(r.usage), count: listed.length, newestId: listed[0]!.id }
+  // Gone while it ran (/clear emptied the log): nothing to show it on.
+  await update($, patternsAiA, had => (had?.state === 'running' ? answer : had))
 }
 
 export async function hideReprompt($: $, blow: Blow): Promise<void> {

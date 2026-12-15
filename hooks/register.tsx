@@ -9,11 +9,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { BackgroundTask, Blow, Ctx, Learn, Life, LogAttack, Rate, RepromptAi, Shield, SkillAi, Totals, Trail, WhyAi } from '../types'
+import type { BackgroundTask, Blow, Ctx, Learn, Life, LogAttack, PatternsAi, Rate, RepromptAi, Shield, SkillAi, Totals, Trail, WhyAi } from '../types'
 
 import {
   askAi,
   askClear,
+  askPatterns,
   askBeforeSend,
   askReprompt,
   askWhy,
@@ -38,7 +39,7 @@ import {
   warmUp,
 } from './actions'
 import { endedIn, settled, taskStarted, withoutTasks, withTask } from './background'
-import { battleLogPane } from './battle-log'
+import { battleLogPane, LOG_BLOWS } from './battle-log'
 import { BLOW_GRACE_MS, BLOW_MS, isBlowShown } from './blow'
 import { BLANK, NO_HOVER, PANEL_BG, TILE_H, TILE_W, tileSvg } from './buttons'
 import { fmtClock, fmtTok } from './format'
@@ -93,6 +94,8 @@ const backgroundA = atom({ plugin: 'token-siege', key: 'background' } as const, 
 /** The Battle log's AI answers (actions.ts writes them), by blow id: WHY? and "Re-prompt it". */
 const whyAiA = atom({ plugin: 'token-siege', key: 'whyAi' } as const, {} as Record<string, WhyAi>, { shape: 'why-ai-2' })
 const repromptAiA = atom({ plugin: 'token-siege', key: 'repromptAi' } as const, {} as Record<string, RepromptAi>, { shape: 'reprompt-ai-1' })
+/** The Battle log's "Find my patterns" answer (actions.ts writes it). */
+const patternsAiA = atom({ plugin: 'token-siege', key: 'patternsAi' } as const, null as PatternsAi | null, { shape: 'patterns-ai-1' })
 /** The drawer's "More tips with Haiku", for the skill it names (actions.ts writes it). */
 const skillAiA = atom({ plugin: 'token-siege', key: 'skillAi' } as const, null as SkillAi | null, { shape: 'skill-ai-2' })
 
@@ -415,6 +418,7 @@ export const register: Register = on => {
       await update($, openBlowA, () => null)
       await update($, whyAiA, () => ({}))
       await update($, repromptAiA, () => ({}))
+      await update($, patternsAiA, () => null)
       await update($, blowA, () => null)
       await update($, contextA, () => ({ compactions: 0 }))
       await update($, shieldA, () => null)
@@ -782,6 +786,7 @@ export const register: Register = on => {
       attack: await read($, logAttackA),
       why: await read($, whyAiA),
       reprompt: await read($, repromptAiA),
+      patterns: await read($, patternsAiA),
       hasPictures: e.surface !== 'terminal',
       act: {
         // One press opens the card and asks the AI, unless it already answered.
@@ -797,6 +802,7 @@ export const register: Register = on => {
         askWhy: blow => void askWhy($, blow),
         askReprompt: blow => void askReprompt($, blow),
         hideReprompt: blow => void hideReprompt($, blow),
+        askPatterns: () => void askPatterns($, blows.slice(0, LOG_BLOWS)),
         copy: text => void copy($, text, e.surface),
       },
     })

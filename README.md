@@ -46,7 +46,7 @@ Each one has its own entrance and attack: the spider drops on a thread, the gole
 
 - **The battle strip:** a pixel-art night scene above your message box, with your tower, its health bar and its cache shield. Works in the desktop app, on mobile and in VS Code; in the terminal you get a status line instead.
 - **The Tower sheet** (`/tower`): your three readings at a glance (reserve, cache, context rot), one-click **Warm up**, **Compact** and **Clear**, and **Prepare for attack**: a free battle plan for your next prompt.
-- **The Battle log** (`/battle-log`): your last 10 hits. Press **WHY?** to see what a prompt actually did, ask Haiku why it cost so much, or have it re-written.
+- **The Battle log** (`/battle-log`): your last 10 hits. Press **WHY?** to see what a prompt actually did, ask Haiku why it cost so much, or have it re-written. **Find my patterns** shows the habits that repeat across those prompts and a cheaper way to ask.
 - **The Inventory** (`/inventory`): your skills as cards, each with a free check and tips to make it leaner.
 - **Re-prompt before it goes:** send a vague or many-tasks-in-one prompt and Token Siege offers to sharpen it first. The check is local and costs nothing.
 - **Two skills:** find your costly prompt habits (`/token-siege:token-siege-identify-prompt-pattern`), and sharpen any prompt on demand (`/token-siege:token-siege-reprompt`).

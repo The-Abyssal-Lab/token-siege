@@ -76,13 +76,15 @@ Open it with **ITEMS** or `/inventory` (the terminal too). It lists the skills t
 
 Open it with **LOG** or `/battle-log` (the terminal too). The last 10 blows on your tower, newest first, under the session's totals (prompts, real tokens, tokens blocked). `/clear` empties it.
 
+**Your habits** (on top, from 2 blows on): **FIND MY PATTERNS** asks Haiku which habits repeat in the prompts listed and cost you tokens, the costliest first. Each one shows its share of those prompts' real tokens, how many prompts it covers with the costliest as an example, what you do, and what to **TRY** instead; then the one change to **START WITH**. It sends the start of each listed prompt (up to 120 characters), its tokens and what it did, not the conversation. A habit needs two prompts, so one costly prompt alone is not reported. The answer is kept until `/clear`; when newer blows come in, **CHECK AGAIN** asks about the new list. The `token-siege-identify-prompt-pattern` skill does the same over your whole project's sessions, with more detail.
+
 Each blow is a card: the monster that dealt it, when, the start of the prompt, how long Claude took to answer, the real tokens it took and the tokens the cache blocked. The newest monster attacks once when the log opens or a new blow lands; then it stands still, so the log costs no CPU while open.
 
 - **WHY?** opens what the prompt did, in plain words: steps (requests to the model), subagents, commands, file reads, edits, searches, web, browser, questions and chores; and under **SKILLS**, the ones Claude loaded (**INSPECT** opens that skill in the Inventory). Tracked locally, no tokens.
 - **WHY? ASK HAIKU** adds an everyday analogy, what made the prompt cost that much, and one tip. It sends the start of the prompt (up to 120 characters), its tokens, tools and skills.
 - **RE-PROMPT IT** shows a better version of the prompt to copy, one per task when it mixed unrelated ones, or "Already good". It sends the whole prompt and the tools it used, but not the conversation, so a fact it can't know is left as a blank such as `[which file?]`. Not shown on commands or prompts over 2,000 characters.
 
-The two Haiku buttons ask at once and say about how many tokens they take. The answer is kept until `/clear`: showing it again is free.
+The Haiku buttons ask at once and say about how many tokens they take. The answer is kept until `/clear`: showing it again is free.
 
 **The ghost** appears only while something runs in the background: a command, a subagent, a monitor or a workflow Claude started and did not wait for. Its card names up to 4 of them, each with its kind and start time.
 

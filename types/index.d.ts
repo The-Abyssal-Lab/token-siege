@@ -148,6 +148,15 @@ export type RepromptAi =
   | { state: 'answered'; prompts: string[]; why?: string; used: number; isHidden: boolean }
   | { state: 'failed'; why: string }
 
+/** One habit the Battle log's "Find my patterns" found: `share` is its prompts' part of the listed blows' real tokens, in %. */
+export type LogPattern = { name: string; count: number; share: number; did: string; example: string; instead: string }
+
+/** "Find my patterns" in the Battle log. `count` and `newestId` say which blows it looked at, so a newer blow offers to check again. */
+export type PatternsAi =
+  | { state: 'running' }
+  | { state: 'answered'; patterns: LogPattern[]; start?: string; none?: string; used: number; count: number; newestId: string }
+  | { state: 'failed'; why: string }
+
 declare module 'claude-code' {
   interface PluginState {
     'token-siege': {
@@ -180,6 +189,8 @@ declare module 'claude-code' {
       whyAi: Shaped<Record<string, WhyAi>>
       /** The Battle log's "Re-prompt it" answers, by blow id. */
       repromptAi: Shaped<Record<string, RepromptAi>>
+      /** The Battle log's "Find my patterns" answer, for the blows it lists. */
+      patternsAi: Shaped<PatternsAi | null>
       /** The skill drawer's AI tips, for the skill it names; cleared when the drawer closes. */
       skillAi: Shaped<SkillAi | null>
     }

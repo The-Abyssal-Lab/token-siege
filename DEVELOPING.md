@@ -17,14 +17,15 @@ node scripts/build-art.mjs   # after changing a picture in assets/
 ```
 hooks/
   register.tsx  events: prompts, requests, tool calls, compactions, the strip, /tower, /inventory, /battle-log and the panes
-  actions.ts    the panes' buttons: rest, warm up, compact, clear, prepare for attack and the AI read; the Battle log's WHY? and Re-prompt it; the prompt history
+  actions.ts    the panes' buttons: rest, warm up, compact, clear, prepare for attack and the AI read; the Battle log's WHY?, Re-prompt it and Find my patterns; the prompt history
   views.tsx     the Tower sheet (framed cards, pixel buttons, Battle plan) and the knocked-out pane
-  battle-log.tsx  the Battle log: a card per blow, its details, WHY? and Re-prompt it
+  battle-log.tsx  the Battle log: Your habits, a card per blow, its details, WHY? and Re-prompt it
   background.ts  the background tasks at work: their starts, their ends, the turn-end check (pure)
   ghost-card.tsx  the Battle log's ghost card, shown while a background task runs
   ghost.ts      the ghost's picture: its idle frames and its float (CSS)
   ghost-art.ts  the ghost's idle sheet as vector paths (generated)
   log-ai.ts     the Battle log's WHY?: its question, estimate and answer (pure)
+  log-patterns.ts  the Battle log's Find my patterns: its question, estimate and answer, shares worked out locally (pure)
   reprompt.ts   Re-prompt: the local check for rough prompts, and the question, estimate and answer (pure)
   portrait.ts   a monster's portrait for the Battle log: still (the first frame of its walk sheet), or playing its attack once
   pixel-ui.ts   the pixel font, segmented bars, bevelled buttons and pixel bands (Tower sheet and strip tiles)

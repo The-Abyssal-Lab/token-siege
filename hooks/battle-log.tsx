@@ -3,16 +3,19 @@
 // its helpers (views.tsx). WHY? opens what that prompt did, inside its card,
 // and asks the AI why it cost that; "Re-prompt it" asks it for a better prompt.
 // Both ask at the first press, so both buttons say about how much it takes.
+// "Find my patterns" (variant B, 2026-12-11), on top, asks about the habits
+// that repeat in the blows listed (log-patterns.ts).
 // It follows the v1 log, kept in reference/v1/hooks/views.tsx.
 
 import type { ElementTable } from 'claude-code'
 
-import type { BackgroundTask, Blow, LogAttack, RepromptAi, Totals, Trail, WhyAi } from '../types'
+import type { BackgroundTask, Blow, LogAttack, PatternsAi, RepromptAi, Totals, Trail, WhyAi } from '../types'
 
 import { clip, fmtClock, fmtDuration, fmtTok } from './format'
 import { GhostCard } from './ghost-card'
 import type { InventoryItem, UsedSkill } from './inventory'
 import { whyEstimate } from './log-ai'
+import { PATTERNS_MIN_BLOWS, patternsEstimate } from './log-patterns'
 import { monsterFor } from './monsters'
 import { hourglass } from './pixel-ui'
 import { portrait } from './portrait'
@@ -65,6 +68,8 @@ export type BattleLogData = {
   why: Readonly<Record<string, WhyAi>>
   /** "Re-prompt it"'s answers, by blow id. */
   reprompt: Readonly<Record<string, RepromptAi>>
+  /** "Find my patterns"'s answer, or null before the first press. */
+  patterns: PatternsAi | null
   /** See TowerLogData: false in the terminal, where the sheet is all text. */
   hasPictures: boolean
   act: {
@@ -76,6 +81,8 @@ export type BattleLogData = {
     askWhy: (blow: Blow) => void
     askReprompt: (blow: Blow) => void
     hideReprompt: (blow: Blow) => void
+    /** Asks about the habits in the blows listed. */
+    askPatterns: () => void
     copy: (text: string) => void
   }
 }
@@ -170,6 +177,73 @@ function RepromptPart(ui: ElementTable, blow: Blow, ai: RepromptAi | undefined, 
         </Box>
       )}
     </Box>
+  )
+}
+
+/**
+ * "Your habits" (variant B, 2026-12-11): what repeats in the blows listed, each
+ * habit with its share of their real tokens, what the user does and what to try
+ * instead. Shown from two blows on, since a habit needs two prompts.
+ */
+function PatternsCard(ui: ElementTable, listed: readonly Blow[], ai: PatternsAi | null, act: BattleLogData['act']) {
+  const { Box } = ui
+  if (listed.length < PATTERNS_MIN_BLOWS) return null
+  const cost = patternsEstimate(listed)
+  const answer = ai?.state === 'answered' ? ai : null
+  // Newer blows than the answer looked at: it can be asked again.
+  const isStale = answer !== null && answer.newestId !== listed[0]!.id
+  const sub =
+    answer === null
+      ? 'What you do again and again in these prompts that costs tokens, and a cheaper way to ask.'
+      : isStale
+        ? `What repeated in the ${answer.count} prompts listed then: newer ones came in since.`
+        : `What repeats in the ${answer.count} prompts below, the costliest first`
+  return Frame(
+    ui,
+    'patterns',
+    <Box key="inner" flexDirection="column" gap="lg">
+      <Box key="head" flexDirection="column" gap="md">
+        {Word(ui, 'title', 'YOUR HABITS', GOLD)}
+        {Line(ui, 'sub', sub, BEIGE, 'body')}
+      </Box>
+      {ai === null ? (
+        <Box key="ask" flexDirection="row">
+          {PixelButton(ui, 'patterns-ask', withCost('Find my patterns', cost), PRIMARY, false, act.askPatterns)}
+        </Box>
+      ) : ai.state === 'running' ? (
+        Line(ui, 'running', `Asking ${AI_NAME}…`, AI_VIOLET)
+      ) : ai.state === 'failed' ? (
+        Failed(ui, 'patterns', ai.why, cost, act.askPatterns)
+      ) : null}
+      {answer !== null && answer.patterns.length === 0 && answer.none ? Line(ui, 'none', answer.none, BEIGE, 'body') : null}
+      {answer?.patterns.map((p, i) => (
+        <Box key={`p${i}`} flexDirection="column" gap="md">
+          {Rule(ui)}
+          <Box key="head" flexDirection="row" gap="md" alignItems="center">
+            {Word(ui, 'share', `${p.share}%`, PINK, 4)}
+            <Box key="name" flexDirection="column" gap="xs" flexShrink={1}>
+              {Word(ui, 'name', p.name, GOLD)}
+              {Line(ui, 'count', `${p.count} prompts · ${p.example}`, DIM)}
+            </Box>
+          </Box>
+          {Line(ui, 'did', p.did, BEIGE, 'body')}
+          <Box key="try" backgroundColor={INK} padding="md" flexDirection="column" gap="sm">
+            {Word(ui, 'head', 'TRY', CYAN)}
+            {Line(ui, 'text', p.instead, BEIGE, 'body')}
+          </Box>
+        </Box>
+      ))}
+      {answer !== null ? (
+        <Box key="end" flexDirection="column" gap="md" alignItems="flex-start">
+          {Rule(ui)}
+          {answer.start ? Word(ui, 'start', 'START WITH THIS', GOLD) : null}
+          {answer.start ? Line(ui, 'start-text', answer.start, PINK, 'body') : null}
+          {Used(ui, answer.used)}
+          {isStale ? PixelButton(ui, 'patterns-again', withCost('Check again', cost), NORMAL, false, act.askPatterns) : null}
+        </Box>
+      ) : null}
+    </Box>,
+    'lg',
   )
 }
 
@@ -323,6 +397,7 @@ export function battleLogPane(table: ElementTable, d: BattleLogData) {
           MUTED,
         )}
       </Box>
+      {PatternsCard(ui, last, d.patterns, d.act)}
       {/* The whole session's totals, not only the blows listed. */}
       <Box key="totals" flexDirection="row" flexWrap="wrap" gap="md" alignItems="center" paddingX="sm" paddingY="sm" backgroundColor={INK}>
         {Word(ui, 'prompts', `${prompts} PROMPT${prompts === 1 ? '' : 'S'}`, BEIGE)}

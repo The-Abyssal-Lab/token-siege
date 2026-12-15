@@ -396,8 +396,12 @@ test('the Inventory also shows skills on disk that the breakdown leaves out, as 
     if (skillFiles.includes(e.path.replace(/\\/g, '/'))) return { value: { kind: 'file' } }
     throw new Error('ENOENT')
   }) as never)
-  on('fs.read', (() => {
-    throw new Error('ENOENT')
+  // A file found on disk can be read: the drawer shows the listing's tokens only for a readable SKILL.md.
+  on('fs.read', ((_$: unknown, e: { path: string }) => {
+    const path = e.path.replace(/\\/g, '/')
+    if (!skillFiles.includes(path)) throw new Error('ENOENT')
+    const name = path.split('/').at(-2)
+    return { value: `---\nname: ${name}\ndescription: A test skill. Use when testing.\n---\nDo the thing.\n` }
   }) as never)
 
   const inv = await $.ui.mount({ ...pane('ts-inventory'), surface: 'desktop' })
