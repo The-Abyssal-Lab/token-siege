@@ -4,6 +4,7 @@
 
 import type { Ctx, Learn, Rate, Shield } from '../types'
 
+import { type Forecast, fmtLeft } from './forecast'
 import { fmtClock, fmtTok } from './format'
 import { hpOf, tokensPerPercent } from './rate'
 import { cracksOf, rotStage, type RotStage } from './rot'
@@ -16,15 +17,30 @@ export type Reserve = {
   label: string
   /** "~47.6M of 70.0M tok · refills 14:05", what fits of it. */
   detail: string
+  /** "At this pace: falls in ~1h 40m, before the reset." and the week, when known. */
+  outlook: string[]
   /** full ≥ 50, low ≥ 25, critical below: a second cue besides the colour. */
   level: 'full' | 'low' | 'critical' | 'unknown'
 }
 
-export function reserveOf(rate: Rate | null, learn: Learn): Reserve {
+/** The forecast and the week as sentences for the reserve card. */
+export function outlookLines(f: Forecast | undefined, week: Rate | null | undefined): string[] {
+  const lines: string[] = []
+  if (f?.kind === 'falls') lines.push(`At this pace: falls in ~${fmtLeft(f.inMs).toLowerCase()} (${fmtClock(f.at)}), before the reset.`)
+  else if (f?.kind === 'holds') lines.push(`At this pace: holds until the reset, ~${Math.round(f.leftAtReset)}% to spare.`)
+  if (week) {
+    const left = Math.round(Math.max(0, 100 - week.percent))
+    lines.push(`Weekly siege: ${left}% left${week.resetsAt ? `, refills ${new Date(week.resetsAt).toLocaleDateString(undefined, { weekday: 'short' })} ${fmtClock(week.resetsAt)}` : ''}.`)
+  }
+  return lines
+}
+
+export function reserveOf(rate: Rate | null, learn: Learn, forecast?: Forecast, week?: Rate | null): Reserve {
+  const outlook = outlookLines(forecast, week)
   const hp = hpOf(rate)
   const refill = rate?.resetsAt ? `refills ${fmtClock(rate.resetsAt)}` : undefined
   if (hp === null) {
-    return { left: null, label: 'NO READING', detail: 'Waits for the first API response of a subscription plan.', level: 'unknown' }
+    return { left: null, label: 'NO READING', detail: 'Waits for the first API response of a subscription plan.', level: 'unknown', outlook }
   }
   const per = tokensPerPercent(learn)
   const amount = per === null ? 'learning how many tokens 1% holds' : `~${fmtTok(per * hp)} of ${fmtTok(per * 100)} tok`
@@ -33,6 +49,7 @@ export function reserveOf(rate: Rate | null, learn: Learn): Reserve {
     label: `${Math.round(hp)}% LEFT`,
     detail: [amount, refill].filter(Boolean).join(' · '),
     level: hp >= 50 ? 'full' : hp >= 25 ? 'low' : 'critical',
+    outlook,
   }
 }
 

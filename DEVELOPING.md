@@ -16,7 +16,7 @@ node scripts/build-art.mjs   # after changing a picture in assets/
 
 ```
 hooks/
-  register.tsx  events: prompts, requests, tool calls, compactions, the strip, /tower, /inventory, /battle-log and the panes
+  register.tsx  events: prompts, requests, tool calls, compactions, the strip, /tower, /inventory, /battle-log, /chronicle and the panes
   actions.ts    the panes' buttons: rest, warm up, compact, clear, prepare for attack and the AI read; the Battle log's WHY?, Re-prompt it and Find my patterns; the prompt history
   views.tsx     the Tower sheet (framed cards, pixel buttons, Battle plan) and the knocked-out pane
   battle-log.tsx  the Battle log: Your habits, a card per blow, its details, WHY? and Re-prompt it
@@ -61,11 +61,21 @@ hooks/
   rot.ts        context rot stages (pure)
   rate.ts       HP, damage, death, tokens per 1% (pure)
   trail.ts      per-prompt tracking and real/blocked tokens (pure)
-  status.ts     the terminal status line (pure)
+  status.ts     the terminal status line, adaptive: quiet while all is well, loud when the tower will fall (pure)
+  forecast.ts   the knockout forecast at the window's pace, and the weekly siege (pure)
+  chronicle.ts  the Chronicle's daily totals (8 weeks, in $.store) and its view: weeks, projects, models, habits (pure)
+  chronicle-pane.tsx  the Chronicle pane: stat cards, 14-day chart, shares, habits, achievements
+  achievements.ts  the four achievements, how they are earned, and the tower upgrades they draw (pure)
+  waves.ts      blows less than 10 min apart as waves, for the Battle log's combo rows (pure)
+  advice.ts     the Battle plan's Tools, Model and Helpers lines, from the context breakdown and the history (pure)
+  sound.ts      the opt-in hit sounds: which clip for which hit, and when it plays (pure)
 scripts/
   png-to-vector.mjs  turns a pixel-art PNG into SVG paths (no dependencies)
   build-art.mjs      regenerates hooks/scenery.ts, hooks/tower-art.ts, hooks/goblin-art.ts, hooks/poison-bee-art.ts, hooks/skeleton-warrior-art.ts, hooks/spider-art.ts, hooks/stone-golem-art.ts, hooks/skeleton-king-art.ts, hooks/abyssal-horror-art.ts, hooks/ghost-art.ts and hooks/ui-art.ts from assets/
+  install.ps1        adds the folder to CLAUDE_CODE_PLUGIN_DIRS in the user's settings (Windows), -Uninstall takes it out
+  install.sh         the same for macOS and Linux (node or python3 edits the JSON), --uninstall
 types/index.d.ts  the state contract
+assets/sounds/  the three hit sounds (8-bit WAVs, made by a script, not samples)
 tests/          unit tests for the pure modules, and UI tests through the test kit
 reference/v1/   the v1 monsters and panes, not loaded (see REFERENCE.md)
 ```
@@ -117,6 +127,8 @@ Every blow runs on the same 5 s clock (`hooks/blow.ts`, sheets at 10 FPS). The h
 - **Tower sheet:** the title, card names, words, bars and buttons are pixel pictures from `hooks/pixel-ui.ts`, in the same 5-pixel font as the strip's tiles. Each card is a square frame of three bands (ink, violet, deep purple), made of nested Boxes because the app draws a `borderStyle` as a rounded card. Each button is a bevelled picture with an invisible Button laid over it, since a Button holds only system text. Longer sentences stay in the system font so they stay readable.
 - **Battle log ghost:** it uses no AI and no timer. `hooks/background.ts` reads a task's start from the tool's result and its end from the engine's notice, and at the end of each main turn the engine's own list sets it straight (a task stopped by hand with no notice leaves then). Closed, Token Siege tracks none; opened again, it catches up at the end of the next turn.
 - **Re-prompt check:** `roughOf` in `hooks/reprompt.ts`, local, English and French.
+- **Chronicle:** `finalize` adds each blow to the day (`addBlow`) and judges the achievements (`earn`); `noteWindowLow` follows the 5-hour window's lowest point and awards HELD THE LINE once its reset has passed. Writes go through `changeChronicle`, which skips the store when nothing changed.
+- **Sounds:** `$.audio.play({ asset })` at `HIT_AT_MS`, only when `isSoundOn`; the engine plays assets with `afplay` on macOS, and a Windows or Linux terminal has no player.
 
 ## History
 

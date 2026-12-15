@@ -13,7 +13,7 @@ export const PANEL_BG = '#19213B'
 export const PANEL_WORD = '#F18ACB'
 
 /** Each tile's word. */
-export const TILE_WORD: Record<IconName, string> = { close: 'CLOSE', tower: 'TOWER', inventory: 'ITEMS', log: 'LOG' }
+export const TILE_WORD: Record<IconName, string> = { close: 'CLOSE', tower: 'TOWER', inventory: 'ITEMS', log: 'LOG', chronicle: 'BOOK' }
 
 /** Screen pixels per font pixel, and the gaps and margins, in screen pixels. */
 const DOT = 2
@@ -27,17 +27,27 @@ function wordWidth(word: string): number {
   return textCells(word) * DOT
 }
 
-/** The tile's size in CSS pixels: the icon at one pixel per source pixel, the word under it. */
-export const TILE_W = Math.max(UI_ICON, ...Object.values(TILE_WORD).map(wordWidth)) + 2 * SIDE
-export const TILE_H = UI_ICON + GAP_ABOVE + 5 * DOT + PAD_BELOW
+/** The tile's drawing size: the icon at one pixel per source pixel, the word under it. */
+const ART_W = Math.max(UI_ICON, ...Object.values(TILE_WORD).map(wordWidth)) + 2 * SIDE
+const ART_H = UI_ICON + GAP_ABOVE + 5 * DOT + PAD_BELOW
+
+/**
+ * The tiles are shown smaller than drawn, so the row clears the WEEK text left
+ * of the bars (variant A, 2026-12-15).
+ */
+const TILE_SCALE = 0.85
+
+/** The tile's size on screen, in CSS pixels. */
+export const TILE_W = Math.round(ART_W * TILE_SCALE)
+export const TILE_H = Math.round(ART_H * TILE_SCALE)
 
 /** One tile, icon over word, as a crisp stand-alone SVG. */
 export function tileSvg(name: IconName): string {
   const word = TILE_WORD[name]
-  const iconX = (TILE_W - UI_ICON) / 2
-  const wordX = Math.round((TILE_W - wordWidth(word)) / 2)
+  const iconX = (ART_W - UI_ICON) / 2
+  const wordX = Math.round((ART_W - wordWidth(word)) / 2)
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${TILE_W}" height="${TILE_H}" viewBox="0 0 ${TILE_W} ${TILE_H}" shape-rendering="crispEdges">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${TILE_W}" height="${TILE_H}" viewBox="0 0 ${ART_W} ${ART_H}" shape-rendering="crispEdges">` +
     `<g transform="translate(${iconX} 0)">${UI_ICONS[name]}</g>` +
     textPath(word, wordX, UI_ICON + GAP_ABOVE, DOT, PANEL_WORD) +
     `</svg>`

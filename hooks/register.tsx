@@ -27,7 +27,10 @@ import {
   hideReprompt,
   openPane,
   PANE_BG,
+  changeChronicle,
   PANES,
+  toggleSound,
+  readChronicle,
   prepare,
   readHistory,
   rest,
@@ -42,19 +45,25 @@ import { endedIn, settled, taskStarted, withoutTasks, withTask } from './backgro
 import { battleLogPane, LOG_BLOWS } from './battle-log'
 import { BLOW_GRACE_MS, BLOW_MS, isBlowShown } from './blow'
 import { BLANK, NO_HOVER, PANEL_BG, TILE_H, TILE_W, tileSvg } from './buttons'
+import { cleanStreak, earn, metNow, noteWindow, windowHeld, type Achievement, type AchievementId } from './achievements'
+import { addBlow, addKnockout, chronicleView, emptyChronicle, projectName } from './chronicle'
+import { chroniclePane } from './chronicle-pane'
+import { forecastOf, isSameOutlook, outlookOf, weekOf, type Outlook } from './forecast'
 import { fmtClock, fmtTok } from './format'
 import { monsterAlt, monsterFor } from './monsters'
 import { damageOf, hpOf, isPromptHeld, isWindowReset, learnFrom, lifeAfter } from './rate'
 import { cracksOf, rotStage, rotSuggestion } from './rot'
 import { bustAt, SHIELD_STEPS, shieldSteps, stepMs, ttlOfRequest, warmVerdict } from './shield'
 import { pushHistory, statOf, type AiRead, type Plan } from './preflight'
-import { keptText } from './reprompt'
+import { keptText, roughOf } from './reprompt'
+import { HIT_AT_MS, hitClip, STORE_SOUND } from './sound'
 import { statusLine } from './status'
 import { barsAlt, barsLayerSvg, hitAlt, hitSvg, scenerySvg, stripAlt, stripSvg } from './strip'
 import { reserveOf, rotOf, wardOf } from './towerlog'
 import { addSkill, addTool, blockedTokens, newTrail, realTokens } from './trail'
 import { inventoryPane, koPane, NARROW_COLUMNS, towerLogPane } from './views'
-import { checkSkill, itemKey, readInventory, usedSkills } from './inventory'
+import { checkSkill, itemKey, readInventory, usedSkills, type Inventory } from './inventory'
+import type { SkillCheck } from './skill-check'
 
 type $ = EngineInterface
 
@@ -72,6 +81,13 @@ const blowsA = atom({ plugin: 'token-siege', key: 'blows' } as const, [] as Blow
 const totalsA = atom({ plugin: 'token-siege', key: 'totals' } as const, { prompts: 0, real: 0, blocked: 0 } as Totals, {
   shape: 'totals-1',
 })
+/** The 7-day window, when the API reports one, and what the strip draws from it and the forecast. */
+const weekA = atom({ plugin: 'token-siege', key: 'week' } as const, null as Rate | null, { shape: 'rate-1' })
+/** The hit sounds are on (actions.ts writes it, with the store). */
+const soundA = atom({ plugin: 'token-siege', key: 'isSoundOn' } as const, false)
+/** The Chronicle (actions.ts writes it, with the store). */
+const chronicleA = atom({ plugin: 'token-siege', key: 'chronicle' } as const, emptyChronicle(), { shape: 'chronicle-1' })
+const outlookA = atom({ plugin: 'token-siege', key: 'outlook' } as const, {} as Outlook, { shape: 'outlook-1' })
 const learnA = atom({ plugin: 'token-siege', key: 'learn' } as const, { tokens: 0, percent: 0 } as Learn, { shape: 'learn-1' })
 // Shape 2: the potion mode is gone, so a stored one is declined.
 const lifeA = atom({ plugin: 'token-siege', key: 'life' } as const, { mode: 'alive' } as Life, { shape: 'life-2' })
@@ -115,6 +131,8 @@ type Current = {
   percentBefore?: number
   /** How long the main turn took, as the engine reports it at its end. */
   durationMs?: number
+  /** The main loop's model, from its first request. */
+  model?: string
   isMainDone: boolean
 }
 
@@ -122,6 +140,7 @@ const COMMANDS = [
   { name: 'tower', description: 'Token Siege: open the Tower (5-hour reserve, cache ward, context rot)' },
   { name: 'inventory', description: "Token Siege: open the Inventory (your skills and this project's, with a check of each)" },
   { name: 'battle-log', description: 'Token Siege: open the Battle log (the last 10 blows on the tower)' },
+  { name: 'chronicle', description: 'Token Siege: open the Chronicle (8 weeks of your usage: days, projects, models, habits)' },
 ] as const
 
 /** In the Battle log, one blow's monster attacks once; the newest's when `id` is null. */
@@ -162,6 +181,7 @@ async function refreshStatus($: $): Promise<void> {
     shield: await read($, shieldA),
     life: await read($, lifeA),
     now: await $.clock.now(),
+    week: await read($, weekA),
   })
   if (line === lastStatus) return
   lastStatus = line
@@ -179,6 +199,49 @@ async function applyRate($: $, rate: Rate | null): Promise<void> {
   const totals = await read($, totalsA)
   if (totals.percentAtStart === undefined || isReset) await update($, totalsA, t => ({ ...t, percentAtStart: rate.percent }))
   await applyLife($, hpOf(rate), isReset)
+  await refreshOutlook($)
+  await noteWindowLow($, rate)
+}
+
+/** A toast for each achievement just earned, naming what it adds to the tower. */
+function announce($: $, fresh: readonly Achievement[]): void {
+  for (const a of fresh) $.ui.toast(`🏆 ${a.name}: ${a.upgrade} joins your tower.`)
+}
+
+/**
+ * The window's lowest reserve, for HELD THE LINE: once its reset has passed,
+ * it is judged (and earned if it held), then the new window starts its count.
+ */
+async function noteWindowLow($: $, rate: Rate | null): Promise<void> {
+  const now = await $.clock.now()
+  let fresh: Achievement[] = []
+  await changeChronicle($, c => {
+    let next = c
+    if (c.window && Date.parse(c.window.resetsAt) <= now) {
+      if (windowHeld(c, now)) {
+        const won = earn(c, ['held'], now)
+        fresh = won.fresh
+        next = won.chronicle
+      }
+      next = { ...next, window: undefined }
+    }
+    return rate ? noteWindow(next, rate.resetsAt, hpOf(rate), false) : next
+  })
+  announce($, fresh)
+}
+
+/** The 7-day window's new reading, kept only when it moved. */
+async function applyWeek($: $, week: Rate | null): Promise<void> {
+  if (week === null) return
+  const before = await read($, weekA)
+  if (before?.percent !== week.percent || before?.resetsAt !== week.resetsAt) await update($, weekA, () => week)
+  await refreshOutlook($)
+}
+
+/** The forecast and the week as the strip draws them; written only when they change. */
+async function refreshOutlook($: $): Promise<void> {
+  const next = outlookOf(await read($, rateA), await read($, weekA), await $.clock.now())
+  if (!isSameOutlook(next, await read($, outlookA))) await update($, outlookA, () => next)
 }
 
 async function applyLife($: $, hp: number | null, isReset: boolean): Promise<void> {
@@ -187,6 +250,8 @@ async function applyLife($: $, hp: number | null, isReset: boolean): Promise<voi
   if (next.mode === life.mode) return
   await update($, lifeA, () => next)
   if (next.mode === 'ko') {
+    const ko = await $.clock.now()
+    await changeChronicle($, c => addKnockout(c, ko))
     $.ui.toast('💥 KNOCKED OUT: your 5-hour window is spent.')
     await $.ui
       .open({ id: PANES.ko.id, title: PANES.ko.title, focus: true, closeOnEscape: true, backgroundColor: PANE_BG })
@@ -215,6 +280,7 @@ async function finalize($: $): Promise<void> {
   await applyContext($, usage.context)
   const rate = fiveHour(usage.rateLimits)
   await applyRate($, rate)
+  await applyWeek($, weekOf(usage.rateLimits))
 
   const now = await $.clock.now()
   const trail: Trail = { ...fight.trail, agents: fight.agentIds.size }
@@ -236,6 +302,16 @@ async function finalize($: $): Promise<void> {
   // reads for patterns, kept across sessions.
   await $.store.set(STORE_HISTORY, pushHistory(await readHistory($), statOf(blow, fight.text.length)))
   await update($, totalsA, t => ({ ...t, prompts: t.prompts + 1, real: t.real + blow.real, blocked: t.blocked + blow.blocked }))
+  // The Chronicle: the same numbers by day, with the local rough-prompt verdict and the project and model names.
+  const root = await $.session.root().catch(() => null)
+  let fresh: Achievement[] = []
+  await changeChronicle($, c => {
+    const added = addBlow(c, { at: now, real: blow.real, blocked: blow.blocked, rough: roughOf(fight.text), project: projectName(root), model: fight.model })
+    const won = earn(noteWindow(added, rate?.resetsAt, hpOf(rate), true), metNow(added, now), now)
+    fresh = won.fresh
+    return won.chronicle
+  })
+  announce($, fresh)
 
   // Learn tokens per 1% from this prompt's move of the window.
   if (rate && fight.percentBefore !== undefined) {
@@ -246,6 +322,8 @@ async function finalize($: $): Promise<void> {
   }
 
   $.ui.toast(`⚔️ The tower took ${fmtTok(blow.real)} tok · 🛡 ${fmtTok(blow.blocked)} blocked`)
+  // The hit's sound, when turned on, as the strike lands; a surface with no player stays silent.
+  if (await read($, soundA)) $.clock.after(HIT_AT_MS, () => void $.audio.play({ asset: hitClip(blow.real) }).catch(() => undefined))
   $.clock.after(BLOW_MS + BLOW_GRACE_MS, () => void update($, blowA, b => (b?.id === blow.id ? null : b)))
   await refreshStatus($)
 }
@@ -266,12 +344,14 @@ async function tick($: $): Promise<void> {
   if (step !== (await read($, shieldStepA))) await update($, shieldStepA, () => step)
   const rate = await read($, rateA)
   if (rate?.resetsAt && Date.parse(rate.resetsAt) <= now) {
+    await noteWindowLow($, null)
     await update($, rateA, () => ({ percent: 0 }))
     await applyLife($, 100, true)
     await update($, totalsA, t => ({ ...t, percentAtStart: 0 }))
   }
   const blow = await read($, blowA)
   if (blow && !isBlowShown(blow.at, now - 500)) await update($, blowA, () => null)
+  await refreshOutlook($)
   await refreshStatus($)
 }
 
@@ -298,6 +378,8 @@ async function msToNextChange($: $): Promise<number> {
     const toReset = Date.parse(rate.resetsAt) - now
     if (toReset > 0) wait = Math.min(wait, toReset)
   }
+  // While a fall is forecast, its countdown moves every minute.
+  if ((await read($, outlookA)).fallsInMin !== undefined) wait = Math.min(wait, 60_000)
   // The blow's end (finalize also clears it; this is the fallback).
   const blow = await read($, blowA)
   if (blow) wait = Math.min(wait, Math.max(0, blow.at + BLOW_MS + BLOW_GRACE_MS + 500 - now))
@@ -311,6 +393,30 @@ async function msToNextChange($: $): Promise<number> {
  * time, set for the next change (a ward pip fading, the window's reset, a
  * blow ending) instead of polling: idle, it wakes every few minutes at most.
  */
+/**
+ * Each wheel tick over a pane asks its hook to draw again, and the wheel waits
+ * for the answer. A redraw that only moved the window (the scroll offset
+ * changed) reuses what the last one read from disk and the session, for a few
+ * seconds at most; any other redraw reads again.
+ */
+const SCROLL_REUSE_MS = 3_000
+type Kept<T> = { last?: { offset: number; at: number; key: string; value: T } }
+
+async function keptWhileScrolling<T>(slot: Kept<T>, offset: number, now: number, key: string, load: () => Promise<T>): Promise<T> {
+  const last = slot.last
+  if (last && last.key === key && last.offset !== offset && now - last.at < SCROLL_REUSE_MS) {
+    slot.last = { ...last, offset }
+    return last.value
+  }
+  const value = await load()
+  slot.last = { offset, at: now, key, value }
+  return value
+}
+
+const inventoryKept: Kept<Inventory | null> = {}
+const openedKept: Kept<{ check: SkillCheck; aiEstimate: number | null }> = {}
+const logInventoryKept: Kept<Inventory | null> = {}
+
 let ticker: { cancel(): void } | null = null
 let isTicking = false
 
@@ -358,6 +464,7 @@ async function closeSiege($: $): Promise<void> {
   await $.ui.close({ id: PANES.tower.id }).catch(() => undefined)
   await $.ui.close({ id: PANES.inventory.id }).catch(() => undefined)
   await $.ui.close({ id: PANES.log.id }).catch(() => undefined)
+  await $.ui.close({ id: PANES.chronicle.id }).catch(() => undefined)
 }
 
 /** Open again: catch up on usage and start the tick. */
@@ -368,6 +475,7 @@ async function openSiege($: $): Promise<void> {
   if (usage) {
     await applyContext($, usage.context)
     await applyRate($, fiveHour(usage.rateLimits))
+    await applyWeek($, weekOf(usage.rateLimits))
   }
   await refreshStatus($)
 }
@@ -381,10 +489,14 @@ export const register: Register = on => {
     for (const c of COMMANDS) await $.command.register(c)
     const stored = await $.store.get(STORE_LEARN)
     if (isLearn(stored) && (await read($, learnA)).percent === 0) await update($, learnA, () => stored)
+    if ((await $.store.get(STORE_SOUND).catch(() => undefined)) === true && !(await read($, soundA))) await update($, soundA, () => true)
+    const chronicle = await readChronicle($)
+    if (chronicle.days.length > 0 && (await read($, chronicleA)).days.length === 0) await update($, chronicleA, () => chronicle)
     if (await isClosed($)) return next(e)
     const usage = await $.session.usage()
     await applyContext($, usage.context)
     await applyRate($, fiveHour(usage.rateLimits))
+    await applyWeek($, weekOf(usage.rateLimits))
     startTicker($)
     await refreshStatus($)
     return next(e)
@@ -394,6 +506,7 @@ export const register: Register = on => {
     if (await isClosed($)) return next(e)
     await applyContext($, e.context)
     await applyRate($, fiveHour(e.rateLimits))
+    await applyWeek($, weekOf(e.rateLimits))
     if (e.changed.includes('rateLimits')) await refreshStatus($)
     return next(e)
   })
@@ -486,10 +599,13 @@ export const register: Register = on => {
     if (current !== null) {
       current.real += realTokens(u)
       current.blocked += blockedTokens(u)
-      if (e.agentId === undefined) current.trail = { ...current.trail, mainRequests: current.trail.mainRequests + 1 }
+      if (e.agentId === undefined) {
+        current.trail = { ...current.trail, mainRequests: current.trail.mainRequests + 1 }
+        current.model ??= e.model
+      }
       else {
         current.agentIds.add(e.agentId)
-        current.trail = { ...current.trail, agentRequests: current.trail.agentRequests + 1 }
+        current.trail = { ...current.trail, agentRequests: current.trail.agentRequests + 1, agentReal: (current.trail.agentReal ?? 0) + realTokens(u) }
       }
     }
     // Each main-loop request that touches the cache refills the shield.
@@ -563,6 +679,11 @@ export const register: Register = on => {
     return { text: 'Inventory opened.' }
   })
 
+  on('command.run', { command: 'chronicle' }, async $ => {
+    await openPane($, PANES.chronicle)
+    return { text: 'Chronicle opened.' }
+  })
+
   on('command.run', { command: 'battle-log' }, async $ => {
     await logAttack($, null)
     await openPane($, PANES.log)
@@ -583,12 +704,14 @@ export const register: Register = on => {
         </Box>
       )
     }
-    const [rate, ctx, steps, blow, life] = [
+    const [rate, ctx, steps, blow, life, outlook, chronicle] = [
       await read($, rateA),
       await read($, contextA),
       await read($, shieldStepA),
       await read($, blowA),
       await read($, lifeA),
+      await read($, outlookA),
+      await read($, chronicleA),
     ]
     const now = await $.clock.now()
     const hp = hpOf(rate)
@@ -602,6 +725,9 @@ export const register: Register = on => {
       contextPercent: ctx.percent ?? 0,
       isWorking: e.props.isWorking,
       resetsAt: rate?.resetsAt,
+      fallsInMin: life.mode === 'alive' ? outlook.fallsInMin : undefined,
+      weekLeft: outlook.weekLeft,
+      upgrades: Object.keys(chronicle.earned ?? {}) as AchievementId[],
       blow:
         blow && isBlowShown(blow.at, now)
           ? {
@@ -693,6 +819,14 @@ export const register: Register = on => {
               </Button>
             </Box>
           </Box>
+          <Box key="ts-chronicle-tile">
+            <Svg key="ts-chronicle-icon" source={tileSvg('chronicle')} alt="Open the Chronicle" width={TILE_W} height={TILE_H} />
+            <Box position="absolute" top={0} left={0} right={0} bottom={0}>
+              <Button key="ts-chronicle" plain hover={NO_HOVER} onPress={() => void togglePane($, PANES.chronicle)}>
+                <Text size="title" color="transparent" hover={NO_HOVER}>{BLANK}</Text>
+              </Button>
+            </Box>
+          </Box>
         </Box>
       </Box>
     )
@@ -702,30 +836,41 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANES.tower.id }, async ($, e) => {
     const ui = $.ui.resolve(e)
-    const [rate, learn, shield, ctx, life] = [
-      await read($, rateA),
-      await read($, learnA),
-      await read($, shieldA),
-      await read($, contextA),
-      await read($, lifeA),
-    ]
-    // Read so the pane redraws as each ward pip fades (the tick updates it),
-    // which also moves the warm-up verdict along.
-    await read($, shieldStepA)
-    const now = await $.clock.now()
+    // All at once, not one after another: each wheel tick over the pane redraws
+    // it, and the wheel waits on this hook (scroll fix, 2026-12-15).
+    const [rate, learn, shield, ctx, life, week, isBusy, isClearAsked, isSoundOn, plan, aiRead, now] = await Promise.all([
+      read($, rateA),
+      read($, learnA),
+      read($, shieldA),
+      read($, contextA),
+      read($, lifeA),
+      read($, weekA),
+      read($, busyA),
+      read($, clearAskA),
+      read($, soundA),
+      read($, planA),
+      read($, aiReadA),
+      $.clock.now(),
+      // Read so the pane redraws as the countdown moves.
+      read($, outlookA),
+      // Read so the pane redraws as each ward pip fades (the tick updates it),
+      // which also moves the warm-up verdict along.
+      read($, shieldStepA),
+    ])
     const rot = rotOf(ctx)
     return towerLogPane(ui, {
-      reserve: reserveOf(rate, learn),
+      reserve: reserveOf(rate, learn, forecastOf(rate, now), week),
       ward: wardOf(shield, now),
       rot,
       damage: damageOf(hpOf(rate)),
       life,
       warm: warmVerdict(shield, now, ctx.tokens),
       suggestion: rotSuggestion(rot.stage, ctx.compactions),
-      isBusy: await read($, busyA),
-      isClearAsked: await read($, clearAskA),
-      plan: await read($, planA),
-      aiRead: await read($, aiReadA),
+      isBusy,
+      isClearAsked,
+      isSoundOn,
+      plan,
+      aiRead,
       isNarrow: e.props.bodyColumns < NARROW_COLUMNS,
       // The terminal's table has an Svg too, drawn as an empty box: it gets text instead.
       hasPictures: e.surface !== 'terminal',
@@ -739,6 +884,7 @@ export const register: Register = on => {
         askClear: () => void askClear($),
         confirmClear: () => void confirmClear($),
         cancelClear: () => void cancelClear($),
+        toggleSound: () => void toggleSound($),
       },
     })
   })
@@ -748,45 +894,68 @@ export const register: Register = on => {
   // A skill's drawer runs its check when it draws: local file reads, no tokens.
   on('ui.render', { component: 'Pane', requestId: PANES.inventory.id }, async ($, e) => {
     const ui = $.ui.resolve(e)
-    const inv = await readInventory($)
-    const key = await read($, openSkillA)
+    const offset = e.props.scroll.offset
+    const [key, stored, now] = await Promise.all([read($, openSkillA), read($, skillAiA), $.clock.now()])
+    // A redraw that only moved the window reuses the last disk reads: the wheel waits on this hook.
+    const inv = await keptWhileScrolling(inventoryKept, offset, now, '', () => readInventory($))
     const item = key === null || inv === null ? undefined : [...inv.mine, ...inv.project, ...inv.plugin].find(i => itemKey(i) === key)
     // The AI tips belong to one skill: another skill's drawer doesn't show them.
-    const stored = await read($, skillAiA)
     const ai = item && stored?.key === itemKey(item) ? stored : null
+    const wantsEstimate = ai === null || ai.state === 'failed'
+    const opened = item
+      ? await keptWhileScrolling(openedKept, offset, now, `${itemKey(item)}|${wantsEstimate}`, async () => {
+          const [check, aiEstimate] = await Promise.all([
+            checkSkill($, item),
+            // The button's cost: only while the button shows (no tips yet, or a failed run).
+            wantsEstimate ? skillAiEstimateFor($, item) : null,
+          ])
+          return { check, aiEstimate }
+        })
+      : null
     return inventoryPane(ui, inv, e.surface !== 'terminal', {
       open: it => void update($, openSkillA, () => itemKey(it)).then(() => cancelSkillAi($)),
       close: () => void update($, openSkillA, () => null).then(() => cancelSkillAi($)),
-      opened: item
-        ? {
-            item,
-            check: await checkSkill($, item),
-            ai,
-            // The button's cost: only while the button shows (no tips yet, or a failed run).
-            aiEstimate: ai === null || ai.state === 'failed' ? await skillAiEstimateFor($, item) : null,
-          }
-        : null,
+      opened: item && opened ? { item, check: opened.check, ai, aiEstimate: opened.aiEstimate } : null,
       runAi: () => void (item && runSkillAi($, item)),
       copy: text => void copy($, text, e.surface),
     })
   })
 
+  on('ui.render', { component: 'Pane', requestId: PANES.chronicle.id }, async ($, e) => {
+    const ui = $.ui.resolve(e)
+    const chronicle = await read($, chronicleA)
+    return chroniclePane(ui, chronicleView(chronicle, await $.clock.now()), e.surface !== 'terminal', {
+      earned: chronicle.earned ?? {},
+      streak: cleanStreak(chronicle.days),
+    })
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANES.log.id }, async ($, e) => {
     const ui = $.ui.resolve(e)
-    const blows = await read($, blowsA)
-    const openId = await read($, openBlowA)
+    // All at once: each wheel tick over the pane redraws it, and the wheel waits on this hook.
+    const [blows, openId, totals, background, attack, why, reprompt, patterns, now] = await Promise.all([
+      read($, blowsA),
+      read($, openBlowA),
+      read($, totalsA),
+      read($, backgroundA),
+      read($, logAttackA),
+      read($, whyAiA),
+      read($, repromptAiA),
+      read($, patternsAiA),
+      $.clock.now(),
+    ])
     const used = blows.find(b => b.id === openId)?.trail.skills.map(s => s.name) ?? []
     return battleLogPane(ui, {
       blows,
-      totals: await read($, totalsA),
-      background: await read($, backgroundA),
+      totals,
+      background,
       openId,
-      // The skill list is read only when there is a skill to find in it.
-      skills: used.length === 0 ? [] : usedSkills(used, await readInventory($)),
-      attack: await read($, logAttackA),
-      why: await read($, whyAiA),
-      reprompt: await read($, repromptAiA),
-      patterns: await read($, patternsAiA),
+      // The skill list is read only when there is a skill to find in it; a scroll reuses the last read.
+      skills: used.length === 0 ? [] : usedSkills(used, await keptWhileScrolling(logInventoryKept, e.props.scroll.offset, now, '', () => readInventory($))),
+      attack,
+      why,
+      reprompt,
+      patterns,
       hasPictures: e.surface !== 'terminal',
       act: {
         // One press opens the card and asks the AI, unless it already answered.

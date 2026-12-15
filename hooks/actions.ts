@@ -6,7 +6,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Blow, Ctx, Life, PatternsAi, Rate, RepromptAi, Shield, SkillAi, WhyAi } from '../types'
+import type { Blow, Chronicle, Ctx, Life, PatternsAi, Rate, RepromptAi, Shield, SkillAi, WhyAi } from '../types'
+import { loadoutOf, moreLines } from './advice'
+import { STORE_SOUND } from './sound'
+import { emptyChronicle, isChronicle, markPatterns, STORE_CHRONICLE } from './chronicle'
 import { type InventoryItem, itemKey, readSkillFile, skillPlaces } from './inventory'
 import { LOG_AI_MODEL, LOG_AI_SYSTEM, parseWhy, WHY_MAX_TOKENS, whyPrompt } from './log-ai'
 import { parsePatterns, PATTERNS_MAX_TOKENS, PATTERNS_MIN_BLOWS, PATTERNS_SYSTEM, patternsPrompt } from './log-patterns'
@@ -58,6 +61,35 @@ export const planA = atom({ plugin: 'token-siege', key: 'plan' } as const, null 
 /** The optional AI deeper read under the plan: asked (cost shown), running, answered or failed. */
 export const aiReadA = atom({ plugin: 'token-siege', key: 'aiRead' } as const, null as AiRead | null, { shape: 'ai-1' })
 
+/** The Chronicle, in the session (the panes redraw from it) and in $.store (it outlives the session). */
+const chronicleA = atom({ plugin: 'token-siege', key: 'chronicle' } as const, emptyChronicle(), { shape: 'chronicle-1' })
+
+/** The stored Chronicle, or an empty one. */
+export async function readChronicle($: $): Promise<Chronicle> {
+  const stored = await $.store.get(STORE_CHRONICLE).catch(() => undefined)
+  return isChronicle(stored) ? stored : emptyChronicle()
+}
+
+/** Changes the Chronicle, in the session and in the store; a change that returns it as it was writes nothing. */
+export async function changeChronicle($: $, change: (c: Chronicle) => Chronicle): Promise<Chronicle> {
+  const had = await readChronicle($)
+  const next = change(had)
+  if (next === had) return had
+  await $.store.set(STORE_CHRONICLE, next)
+  await update($, chronicleA, () => next)
+  return next
+}
+
+/** The hit sounds, in the session and in the store: off until turned on. */
+const soundA = atom({ plugin: 'token-siege', key: 'isSoundOn' } as const, false)
+
+export async function toggleSound($: $): Promise<void> {
+  const next = !(await read($, soundA))
+  await update($, soundA, () => next)
+  await $.store.set(STORE_SOUND, next)
+  $.ui.toast(next ? '🔊 Hit sounds on.' : '🔇 Hit sounds off.')
+}
+
 /** $.store key: the last prompts' numbers (never their text), which outlive the session. */
 export const STORE_HISTORY = 'token-siege.history'
 
@@ -71,6 +103,7 @@ export const PANES = {
   tower: { id: 'ts-tower', title: 'Tower' },
   inventory: { id: 'ts-inventory', title: 'Inventory' },
   log: { id: 'ts-battle-log', title: 'Battle log' },
+  chronicle: { id: 'ts-chronicle', title: 'Chronicle' },
   ko: { id: 'ts-ko', title: 'Knocked out' },
 } as const
 
@@ -131,15 +164,20 @@ export async function warmUp($: $): Promise<void> {
  * until the next press.
  */
 export async function prepare($: $): Promise<void> {
+  const history = await readHistory($)
   const plan = preparePlan({
     ctx: await read($, contextA),
     shield: await read($, shieldA),
     rate: await read($, rateA),
-    history: await readHistory($),
+    history,
     now: await $.clock.now(),
     rules: await checkRules($),
   })
-  await update($, planA, () => plan)
+  // The sharper advice, from the same breakdown (local, no tokens) and the number-only history.
+  const breakdown = (await $.session.usage({ breakdown: 'summary' }).catch(() => null))?.context.breakdown
+  const loadout = breakdown ? loadoutOf(breakdown) : null
+  const more = moreLines({ loadout, history })
+  await update($, planA, () => ({ ...plan, ...(more.length > 0 ? { more } : {}), ...(loadout ? { loadout } : {}) }))
   // A new plan: an AI read of the old one no longer applies.
   await update($, aiReadA, () => null)
 }
@@ -334,6 +372,8 @@ export async function askPatterns($: $, listed: readonly Blow[]): Promise<void> 
       : { state: 'answered', ...said, used: realTokens(r.usage), count: listed.length, newestId: listed[0]!.id }
   // Gone while it ran (/clear emptied the log): nothing to show it on.
   await update($, patternsAiA, had => (had?.state === 'running' ? answer : had))
+  const at = await $.clock.now()
+  if (answer.state === 'answered') await changeChronicle($, c => markPatterns(c, at))
 }
 
 export async function hideReprompt($: $, blow: Blow): Promise<void> {

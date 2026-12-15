@@ -38,6 +38,8 @@ export type PromptStat = {
   skillTokens: number
   /** Context tokens when it started. */
   contextAtStart?: number
+  /** Real tokens its subagents spent, when that was kept. */
+  agentReal?: number
 }
 
 /** How many past prompts the history keeps, and the fewest a pattern needs. */
@@ -55,6 +57,7 @@ export function statOf(blow: { at: number; real: number; text: string; trail: Tr
     agents: t.agents,
     skillTokens: t.skills.reduce((sum, s) => sum + s.tokens, 0),
     contextAtStart: t.contextAtStart,
+    agentReal: t.agentReal,
   }
 }
 
