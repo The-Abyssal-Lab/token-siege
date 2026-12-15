@@ -21,6 +21,7 @@ import { hourglass } from './pixel-ui'
 import { portrait } from './portrait'
 import { draftOf, isFollowUp, repromptEstimate } from './reprompt'
 import { deeds } from './trail'
+import { type Wave, wavesOf } from './waves'
 import {
   AI_NAME,
   AI_VIOLET,
@@ -370,6 +371,20 @@ function BlowCard(ui: ElementTable, blow: Blow, isNewest: boolean, d: BattleLogD
   )
 }
 
+/**
+ * A wave's header (variant B): COMBO ×N in pink over the blows sent back to
+ * back, with how long the wave lasted and what it cost in all.
+ */
+function ComboBar(ui: ElementTable, wave: Wave, w: number) {
+  const min = Math.max(1, Math.round(wave.spanMs / 60000))
+  return (
+    <ui.Box key={`combo-${w}`} flexDirection="row" flexWrap="wrap" alignItems="center" gap="md" paddingX="md" paddingY="sm" backgroundColor={INK}>
+      {Word(ui, 'combo', `COMBO X${wave.blows.length}`, PINK, 3)}
+      {Line(ui, 'said', `back-to-back prompts, ${min} min · ${fmtTok(wave.real)} in all`, DIM)}
+    </ui.Box>
+  )
+}
+
 export function battleLogPane(table: ElementTable, d: BattleLogData) {
   // Without pictures, a table with no Svg: every helper then draws text.
   const ui = d.hasPictures ? table : (withoutSvg(table) as ElementTable)
@@ -407,7 +422,10 @@ export function battleLogPane(table: ElementTable, d: BattleLogData) {
       {GhostCard(ui, d.background)}
       {last.length === 0 ? null : (
         <Box key="blows" flexDirection="column" gap="lg">
-          {last.map((blow, i) => BlowCard(ui, blow, i === 0, d))}
+          {wavesOf(last).flatMap((wave, w) => [
+            ...(wave.blows.length > 1 ? [ComboBar(ui, wave, w)] : []),
+            ...wave.blows.map(blow => BlowCard(ui, blow, blow === last[0], d)),
+          ])}
         </Box>
       )}
     </Box>

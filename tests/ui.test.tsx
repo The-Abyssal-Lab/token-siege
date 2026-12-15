@@ -59,18 +59,19 @@ test('the strip draws on graphical surfaces with its close and Tower sheet butto
   engine(on)
   for (const surface of ['desktop', 'mobile', 'vscode'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    // The scenery, the tower layer, the bars layer and the four button icons; four buttons: close, the Tower sheet, the Inventory and the Battle log.
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(7)
-    expect(await ui.findAll({ type: 'Button' })).toHaveLength(4)
+    // The scenery, the tower layer, the bars layer and the five button icons; five buttons: close, the Tower sheet, the Inventory, the Battle log and the Chronicle.
+    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(8)
+    expect(await ui.findAll({ type: 'Button' })).toHaveLength(5)
     // The words are pixels in the tiles' pictures, not system text.
     expect(await ui.find({ type: 'Text', text: /CLOSE|TOWER|ITEMS|LOG/ })).toBeUndefined()
     expect(await ui.find({ key: 'ts-tower' })).toBeDefined()
     expect(await ui.find({ key: 'ts-items' })).toBeDefined()
     expect(await ui.find({ key: 'ts-log' })).toBeDefined()
+    expect(await ui.find({ key: 'ts-chronicle' })).toBeDefined()
     await ui.press({ key: 'ts-close' })
     expect(await ui.find({ key: 'ts-open' })).toBeDefined()
     await ui.press({ key: 'ts-open' })
-    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(7)
+    expect(await ui.findAll({ type: 'Svg' })).toHaveLength(8)
     await ui.unmount()
   }
 })
@@ -103,9 +104,9 @@ test('during a hit the strip adds the hit and the monster its tokens call for', 
     real = tokens
     agents = subagents
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    // The seven pictures of a quiet strip, the hit and one monster.
+    // The eight pictures of a quiet strip, the hit and one monster.
     const alts = (await ui.findAll({ type: 'Svg' })).map(svg => String(svg.props.alt))
-    expect(alts).toHaveLength(9)
+    expect(alts).toHaveLength(10)
     expect(alts.filter(alt => monster.test(alt))).toHaveLength(1)
     expect(alts.filter(alt => other.test(alt))).toHaveLength(0)
     // The bars are drawn over the monsters, so a spider dropping past never hides a reading.
@@ -946,5 +947,109 @@ test('a blow shows the skills it used as Inventory cards, and INSPECT opens one 
     expect(await log.find({ type: 'Text', text: /^None used$/ })).toBeDefined()
     await log.press({ key: 'close-b1' })
     await log.unmount()
+  }
+})
+
+test('BOOK on the strip opens the Chronicle, which reads the stored days as numbers, on every surface', async ($, on) => {
+  engine(on)
+  const open = new Set<string>()
+  on('ui.panes', (() => ({ value: [...open].map(id => ({ id, isShown: true })) })) as never)
+  on('ui.open', ((_$: unknown, e: { id: string }) => {
+    open.add(e.id)
+    return { value: undefined }
+  }) as never)
+  on('ui.close', ((_$: unknown, e: { id: string }) => {
+    open.delete(e.id)
+    return { value: undefined }
+  }) as never)
+  // The stored days, once set below.
+  let chronicle: unknown = null
+  on('state.get', ((_$: unknown, e: { key: string }, next: (...a: unknown[]) => unknown) =>
+    e.key === 'chronicle' && chronicle ? { value: { value: { shape: 'chronicle-1', value: chronicle }, version: 1 } } : next(_$, e)) as never)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await band.press({ key: 'ts-chronicle' })
+  expect([...open]).toEqual(['ts-chronicle'])
+
+  // Empty: it says what it will keep.
+  const empty = await $.ui.mount({ ...pane('ts-chronicle'), surface: 'desktop' })
+  expect(JSON.stringify(await empty.findAll({ type: 'Text' }))).toContain('never its text')
+  await empty.unmount()
+
+  const now = 1_000_000 // the engine's mock clock
+  const day = (n: number) => {
+    const d = new Date(now - n * 24 * 60 * 60 * 1000)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  const row = (n: number, real: number, extra = {}) => ({
+    day: day(n), prompts: 3, real, blocked: real * 3, heavy: 0, horrors: 0, vague: 1, mixed: 0, knockouts: 0,
+    monsters: { goblin: 3 }, projects: { 'token-siege': real }, models: { Opus: real }, ...extra,
+  })
+  chronicle = { days: [row(9, 400_000, { mixed: 2 }), row(1, 200_000)] }
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({ ...pane('ts-chronicle'), surface })
+    const said = JSON.stringify([...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Svg' })).map(s => s.props.alt)])
+    for (const words of ['CHRONICLE', 'THIS WEEK', 'SHIELD SAVED', 'BY PROJECT', 'BY MODEL', 'TOKEN-SIEGE', 'OPUS', 'MANY TASKS IN ONE'])
+      expect(said).toContain(words)
+    expect(said).toContain('50% vs last week')
+    expect(said).toContain('75% of reads came from cache')
+    await ui.unmount()
+  }
+})
+
+test('Prepare for attack adds the TOOLS and MODEL tiles from the context breakdown, on every surface', async ($, on) => {
+  engine(on)
+  on('session.usage', ((_$: unknown, e: { breakdown?: string }, next: (...a: unknown[]) => unknown) =>
+    e.breakdown === 'summary'
+      ? {
+          value: {
+            context: {
+              breakdown: {
+                totalTokens: 64_000,
+                model: 'Opus 5.5',
+                categories: [
+                  { name: 'MCP tools', tokens: 21_000, kind: 'used' },
+                  { name: 'Messages', tokens: 24_000, kind: 'used' },
+                ],
+                mcpTools: [{ name: 't', serverName: 'github', tokens: 21_000, isLoaded: true }],
+                memoryFiles: [],
+              },
+            },
+          },
+        }
+      : next(_$, e)) as never)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const sheet = await $.ui.mount({ ...pane('ts-tower'), surface })
+    await sheet.press({ key: 'prepare' })
+    expect(await shows(sheet, /^TOOLS$/)).toBe(true)
+    expect(await shows(sheet, /^MODEL$/)).toBe(true)
+    expect(await sheet.find({ type: 'Text', text: /1 MCP server carry 21k of 64k context/ })).toBeDefined()
+    expect(await sheet.find({ type: 'Text', text: /Turn off servers you don't use here/ })).toBeDefined()
+    // No subagents on record: no HELPERS tile.
+    expect(await shows(sheet, /^HELPERS$/)).toBe(false)
+    await sheet.unmount()
+  }
+})
+
+test('the Tower sheet turns the hit sounds on and off, off at first, and keeps the choice', async ($, on) => {
+  engine(on)
+  const stored = new Map<string, unknown>()
+  on('store.get', ((_$: unknown, e: { key: string }) => ({ value: stored.get(e.key) })) as never)
+  on('store.set', ((_$: unknown, e: { key: string; value: unknown }) => {
+    stored.set(e.key, e.value)
+    return { value: undefined }
+  }) as never)
+  // The button's words: a pixel picture's alt where pictures draw, the plain Button's label in the terminal.
+  const said = async (sheet: Mounted) => {
+    const img = (await sheet.findAll({ type: 'Svg' })).find(svg => /^Sound (on|off)$/.test(String(svg.props.alt)))
+    return String(img ? img.props.alt : (await sheet.find({ key: 'sound' }))?.props.label)
+  }
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const sheet = await $.ui.mount({ ...pane('ts-tower'), surface })
+    const before = stored.get('token-siege.sound') === true
+    expect(await said(sheet)).toBe(before ? 'Sound on' : 'Sound off')
+    await sheet.press({ key: 'sound' })
+    expect(stored.get('token-siege.sound')).toBe(!before)
+    expect(await said(sheet)).toBe(!before ? 'Sound on' : 'Sound off')
+    await sheet.unmount()
   }
 })

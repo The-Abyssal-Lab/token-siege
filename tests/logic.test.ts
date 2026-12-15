@@ -57,7 +57,7 @@ import { cracksOf, isArmored, rotStage, rotSuggestion } from '../hooks/rot'
 import { conflictOf, heavyRuleOf, includesOf, type MemoryDoc, rulesCheck, RULES_HEAVY_TOKENS, setupGapOf } from '../hooks/rules'
 import { shieldSteps, ttlOfRequest, warmAdvice, warmVerdict } from '../hooks/shield'
 import { statusLine } from '../hooks/status'
-import { barsLayerSvg, hitSvg, scenerySvg, stripSvg } from '../hooks/strip'
+import { barsLayerSvg, hitSvg, scenerySvg, stripAlt, stripSvg } from '../hooks/strip'
 import { towerHitSvg, towerSvg } from '../hooks/tower'
 import { TOWER_ART } from '../hooks/tower-art'
 import { reserveOf, rotOf, wardOf } from '../hooks/towerlog'
@@ -679,7 +679,8 @@ test('the terminal status line', async () => {
     life: { mode: 'alive' },
     now: 0,
   })
-  expect(line).toMatch(/^♥ ~42\.0M \/ 70\.0M tok · resets \d\d:\d\d · ⚔️ -120k tok · 🛡 down$/)
+  // Adaptive (variant D): quiet while the window holds.
+  expect(line).toBe('♥ 60% · 🛡 cold')
 })
 
 test('tower sheet: the reserve reads as % left, with tokens once learned', async () => {
@@ -1226,4 +1227,318 @@ test('re-prompt: the question, its estimate and its answer', async () => {
   expect(parseReprompt('PROMPT:\nFix the spi')).toBe(null)
   expect(parseReprompt('Sure, I will fix the spider.')).toBe(null)
   expect(parseReprompt('')).toBe(null)
+})
+
+// ---------------------------------------------------------------- look ahead
+
+import { FORECAST_MIN_MS, forecastOf, forecastText, fmtLeft, outlookOf, weekOf, WINDOW_MS } from '../hooks/forecast'
+import { barsLayerSvg as barsForTest } from '../hooks/strip'
+
+const HOUR = 60 * 60 * 1000
+/** A window that resets at `reset`, read `elapsed` after it opened. */
+const at = (reset: number, elapsed: number) => reset - WINDOW_MS + elapsed
+
+test('forecast: unknown without a reading, a reset time, or enough of the window', async () => {
+  const reset = Date.parse('2026-12-15T20:00:00Z')
+  expect(forecastOf(null, 0).kind).toBe('unknown')
+  expect(forecastOf({ percent: 40 }, 0).kind).toBe('unknown')
+  expect(forecastOf({ percent: 40, resetsAt: new Date(reset).toISOString() }, at(reset, FORECAST_MIN_MS - 1)).kind).toBe('unknown')
+  expect(forecastOf({ percent: 1, resetsAt: new Date(reset).toISOString() }, at(reset, 2 * HOUR)).kind).toBe('unknown')
+  expect(forecastOf({ percent: 100, resetsAt: new Date(reset).toISOString() }, at(reset, 2 * HOUR)).kind).toBe('down')
+})
+
+test('forecast: falls before the reset at a fast pace, holds at a slow one', async () => {
+  const reset = Date.parse('2026-12-15T20:00:00Z')
+  const iso = new Date(reset).toISOString()
+  // 60% in 1 hour: 40% more takes 40 minutes, long before the reset 4 hours away.
+  const fast = forecastOf({ percent: 60, resetsAt: iso }, at(reset, HOUR))
+  expect(fast.kind).toBe('falls')
+  if (fast.kind === 'falls') {
+    expect(Math.round(fast.inMs / 60000)).toBe(40)
+    expect(fast.isNear).toBe(false)
+  }
+  // 20% in 2 hours: 3 more hours at that pace spends 30% more, 50% to spare.
+  const slow = forecastOf({ percent: 20, resetsAt: iso }, at(reset, 2 * HOUR))
+  expect(slow.kind).toBe('holds')
+  if (slow.kind === 'holds') expect(Math.round(slow.leftAtReset)).toBe(50)
+  expect(forecastText(slow)).toBe('holds until the reset at this pace')
+  expect(forecastText(fast)).toBe('falls in ~40m at this pace')
+})
+
+test('forecast: the strip outlook is coarse, and the week reads as % left', async () => {
+  const reset = Date.parse('2026-12-15T20:00:00Z')
+  const iso = new Date(reset).toISOString()
+  // 50% in 2 hours: the rest takes 2 hours, rounded to 5 minutes past the hour.
+  expect(outlookOf({ percent: 50, resetsAt: iso }, { percent: 38.4 }, at(reset, 2 * HOUR))).toEqual({ fallsInMin: 120, weekLeft: 62 })
+  expect(outlookOf({ percent: 20, resetsAt: iso }, null, at(reset, 2 * HOUR))).toEqual({})
+  expect(weekOf([{ kind: 'five_hour', percentUsed: 5 }, { kind: 'seven_day', percentUsed: 30, resetsAt: iso }])).toEqual({ percent: 30, resetsAt: iso })
+  expect(weekOf([{ kind: 'five_hour', percentUsed: 5 }])).toBe(null)
+  expect(fmtLeft(100 * 60000)).toBe('1H 40M')
+  expect(fmtLeft(18 * 60000)).toBe('18M')
+})
+
+test('forecast: the strip warns only while it will fall, red when close; the week is a gold word', async () => {
+  const view = { stage: 'fresh', cracks: 0, damage: 1, life: { mode: 'alive' }, hp: 60, shieldSteps: 0, contextPercent: 0, isWorking: false, blow: null } as const
+  const quiet = barsForTest({ ...view })
+  expect(quiet).not.toContain('TOWER FALLS')
+  expect(quiet).not.toContain('WEEK')
+  const far = barsForTest({ ...view, fallsInMin: 100, weekLeft: 41 })
+  expect(far).toContain('TOWER FALLS IN ~1H 40M')
+  expect(far).toContain('#f18acb')
+  expect(far).toContain('WEEK 41%')
+  const near = barsForTest({ ...view, fallsInMin: 18 })
+  expect(near).toContain('TOWER FALLS IN ~18M')
+  expect(near).toContain('#ff5c5c')
+})
+
+test('status line: the forecast and the week join it', async () => {
+  const reset = Date.parse('2026-12-15T20:00:00Z')
+  const line = statusLine({
+    rate: { percent: 60, resetsAt: new Date(reset).toISOString() },
+    learn: { tokens: 0, percent: 0 },
+    last: undefined,
+    shield: null,
+    life: { mode: 'alive' },
+    now: at(reset, HOUR),
+    week: { percent: 59 },
+  })
+  // Loud when the tower will fall before the reset.
+  expect(line).toMatch(/^⚠ TOWER FALLS IN ~40M · 40% left · reset \d\d:\d\d · week 41%$/)
+  const ko = statusLine({ rate: { percent: 100, resetsAt: new Date(reset).toISOString() }, learn: { tokens: 0, percent: 0 }, last: undefined, shield: null, life: { mode: 'ko' }, now: 0 })
+  expect(ko).toMatch(/^💥 KNOCKED OUT · refills \d\d:\d\d$/)
+})
+
+test('tower sheet: the reserve card carries the outlook', async () => {
+  const reset = Date.parse('2026-12-15T20:00:00Z')
+  const iso = new Date(reset).toISOString()
+  const r = reserveOf({ percent: 20, resetsAt: iso }, { tokens: 0, percent: 0 }, forecastOf({ percent: 20, resetsAt: iso }, at(reset, 2 * HOUR)), { percent: 70 })
+  expect(r.outlook[0]).toBe('At this pace: holds until the reset, ~50% to spare.')
+  expect(r.outlook[1]).toMatch(/^Weekly siege: 30% left\.$/)
+})
+
+// ---------------------------------------------------------------- the chronicle
+
+import { addBlow, addKnockout, CHRONICLE_DAYS, chronicleView, dayKey, emptyChronicle, markPatterns, modelName, projectName } from '../hooks/chronicle'
+import { chartSvg } from '../hooks/chronicle-pane'
+
+const DAY = 24 * HOUR
+const NOON = new Date('2026-12-15T12:00:00').getTime()
+
+test('chronicle: a prompt adds its numbers to its day, with its monster, verdict, project and model', async () => {
+  let c = addBlow(emptyChronicle(), { at: NOON, real: 250_000, blocked: 900_000, rough: 'mixed', project: 'token-siege', model: 'claude-opus-5-5' })
+  c = addBlow(c, { at: NOON + HOUR, real: 12_000, blocked: 40_000, rough: null, project: 'notes', model: 'claude-haiku-5-5' })
+  expect(c.days).toHaveLength(1)
+  const d = c.days[0]!
+  expect(d.day).toBe(dayKey(NOON))
+  expect(d).toMatchObject({ prompts: 2, real: 262_000, blocked: 940_000, heavy: 1, horrors: 1, mixed: 1, vague: 0 })
+  expect(d.monsters).toEqual({ 'abyssal-horror': 1, goblin: 1 })
+  expect(d.projects).toEqual({ 'token-siege': 250_000, notes: 12_000 })
+  expect(d.models).toEqual({ Opus: 250_000, Haiku: 12_000 })
+  expect(JSON.stringify(c)).not.toContain('refactor')
+})
+
+test('chronicle: keeps 8 weeks, the oldest dropped', async () => {
+  let c = emptyChronicle()
+  for (let i = 0; i < CHRONICLE_DAYS + 5; i++) c = addBlow(c, { at: NOON + i * DAY, real: 1_000, blocked: 0, rough: null })
+  expect(c.days).toHaveLength(CHRONICLE_DAYS)
+  expect(c.days[0]!.day).toBe(dayKey(NOON + 5 * DAY))
+})
+
+test('chronicle: names', async () => {
+  expect(modelName('claude-sonnet-5-5')).toBe('Sonnet')
+  expect(modelName('claude-fable-5-2')).toBe('Fable')
+  expect(modelName('gpt-x')).toBe('gpt-x')
+  expect(projectName('C:\\Users\\me\\Projects\\token-siege')).toBe('token-siege')
+  expect(projectName('/home/me/web-shop/')).toBe('web-shop')
+  expect(projectName(null)).toBe(undefined)
+})
+
+test('chronicle: the pane reads this week against the one before', async () => {
+  let c = emptyChronicle()
+  // Last week: 2 prompts, 300k, one mixed. This week: 1 prompt, 150k, none rough; one knockout.
+  c = addBlow(c, { at: NOON - 9 * DAY, real: 200_000, blocked: 0, rough: 'mixed', project: 'a', model: 'claude-opus-5-5' })
+  c = addBlow(c, { at: NOON - 8 * DAY, real: 100_000, blocked: 0, rough: null, project: 'a', model: 'claude-opus-5-5' })
+  c = addBlow(c, { at: NOON - DAY, real: 150_000, blocked: 450_000, rough: null, project: 'b', model: 'claude-sonnet-5-5' })
+  c = addKnockout(c, NOON - DAY)
+  c = markPatterns(c, NOON - 2 * DAY)
+  const v = chronicleView(c, NOON)
+  expect(v.hasData).toBe(true)
+  expect(v.week).toMatchObject({ prompts: 1, real: 150_000, knockouts: 1 })
+  expect(v.lastWeek).toMatchObject({ prompts: 2, real: 300_000, mixed: 1 })
+  expect(v.change).toBe(-50)
+  expect(v.shieldShare).toBe(75)
+  expect(v.heaviest).toEqual({ day: dayKey(NOON - DAY), real: 150_000, horrors: 0 })
+  expect(v.projects).toEqual([['b', 150_000]])
+  expect(v.models).toEqual([['Sonnet', 150_000]])
+  expect(v.habits[0]).toEqual({ name: 'MANY TASKS IN ONE', before: 1, after: 0 })
+  expect(v.bars).toHaveLength(14)
+  expect(v.bars[13]!.isToday).toBe(true)
+  expect(v.bars.filter(b => b.isThisWeek)).toHaveLength(7)
+  expect(v.patternsAt).toBe(NOON - 2 * DAY)
+  expect(v.lastKnockoutAt).toBe(NOON - DAY)
+  expect(chronicleView(emptyChronicle(), NOON).hasData).toBe(false)
+})
+
+test('chronicle: past three names, the rest fold into others', async () => {
+  let c = emptyChronicle()
+  for (const [p, n] of [['a', 40], ['b', 30], ['c', 20], ['d', 6], ['e', 4]] as const) c = addBlow(c, { at: NOON, real: n * 1000, blocked: 0, rough: null, project: p })
+  expect(chronicleView(c, NOON).projects).toEqual([['a', 40_000], ['b', 30_000], ['c', 20_000], ['others', 10_000]])
+})
+
+test('chronicle: the 14-day chart is a crisp vector picture, today in gold', async () => {
+  const v = chronicleView(addBlow(emptyChronicle(), { at: NOON, real: 5_000, blocked: 0, rough: null }), NOON)
+  const svg = chartSvg(v.bars)
+  expect(svg).toContain('shape-rendering="crispEdges"')
+  expect(svg).toContain('#f5c76b')
+  expect(svg).not.toMatch(/<image|base64/)
+})
+
+// ---------------------------------------------------------------- the game layer
+
+import { cleanStreak, earn, metNow, noteWindow, shieldSvg, upgradesSvg, windowHeld, ACHIEVEMENTS } from '../hooks/achievements'
+import { wavesOf, WAVE_GAP_MS } from '../hooks/waves'
+
+test('achievements: CACHE MASTER, LEAN WEEK and NO HORRORS from the days', async () => {
+  let c = emptyChronicle()
+  // Last week, 3 heavy days; this week, 5 cache-heavy prompts on one day.
+  for (const n of [10, 9, 8]) c = addBlow(c, { at: NOON - n * DAY, real: 300_000, blocked: 0, rough: null })
+  for (let i = 0; i < 5; i++) c = addBlow(c, { at: NOON - DAY + i, real: 10_000, blocked: 90_000, rough: null })
+  expect(metNow(c, NOON).sort()).toEqual(['cache', 'lean'])
+  // A horror 10 days ago: the streak counts the days with prompts since.
+  for (const n of [2, 1, 0]) c = addBlow(c, { at: NOON - n * DAY, real: 5_000, blocked: 0, rough: null })
+  expect(cleanStreak(c.days)).toBe(3)
+  expect(metNow(c, NOON)).toContain('clean')
+  // Kept once earned, and new only once.
+  const first = earn(c, ['cache', 'clean'], NOON)
+  expect(first.fresh.map(a => a.id)).toEqual(['cache', 'clean'])
+  expect(earn(first.chronicle, ['cache'], NOON + 1).fresh).toEqual([])
+  expect(earn(first.chronicle, ['cache'], NOON + 1).chronicle).toBe(first.chronicle)
+})
+
+test('achievements: HELD THE LINE judges a whole window once it reset', async () => {
+  const reset = new Date(NOON + HOUR).toISOString()
+  let c = noteWindow(emptyChronicle(), reset, 80, false)
+  c = noteWindow(c, reset, 45, true)
+  c = noteWindow(c, reset, 31, false)
+  expect(c.window).toEqual({ resetsAt: reset, low: 31, prompts: 1 })
+  expect(windowHeld(c, NOON)).toBe(false)
+  expect(windowHeld(c, NOON + 2 * HOUR)).toBe(true)
+  expect(noteWindow(c, reset, 31, false)).toBe(c)
+  expect(windowHeld(noteWindow(c, reset, 29, false), NOON + 2 * HOUR)).toBe(false)
+  // No prompts in the window: nothing held.
+  expect(windowHeld(noteWindow(emptyChronicle(), reset, 90, false), NOON + 2 * HOUR)).toBe(false)
+})
+
+test('achievements: each earned one adds its piece by the tower; shields are crisp vectors', async () => {
+  expect(upgradesSvg([], 270)).toBe('')
+  const all = upgradesSvg(['held', 'cache', 'lean', 'clean'], 270)
+  expect(all).toContain('#f1a33c')
+  expect(all).toContain('#5fd3dc')
+  expect(upgradesSvg(['lean'], 270)).not.toContain('#f1a33c')
+  const lit = shieldSvg(ACHIEVEMENTS[0]!, true)
+  expect(lit).toContain('#f5c76b')
+  expect(shieldSvg(ACHIEVEMENTS[0]!, false)).not.toContain('#f5c76b')
+  expect(lit).not.toMatch(/<image|base64/)
+})
+
+test('waves: blows within 10 minutes of each other are one wave', async () => {
+  const trail = newTrail()
+  const blow = (id: string, at: number, real: number) => ({ id, at, text: '', real, blocked: 0, trail })
+  const t = NOON
+  const waves = wavesOf([blow('d', t, 50_000), blow('c', t - 4 * 60000, 20_000), blow('b', t - 9 * 60000, 10_000), blow('a', t - 9 * 60000 - WAVE_GAP_MS - 1, 5_000)])
+  expect(waves.map(w => w.blows.map(b => b.id))).toEqual([['d', 'c', 'b'], ['a']])
+  expect(waves[0]!.real).toBe(80_000)
+  expect(waves[0]!.spanMs).toBe(9 * 60000)
+  expect(wavesOf([])).toEqual([])
+})
+
+test('the strip draws the earned upgrades by a standing tower, none by ruins', async () => {
+  const view = { stage: 'fresh', cracks: 0, damage: 1, life: { mode: 'alive' }, hp: 60, shieldSteps: 0, contextPercent: 0, isWorking: false, blow: null } as const
+  expect(stripSvg({ ...view, upgrades: ['held'] })).toContain('#f1a33c')
+  expect(stripSvg({ ...view, upgrades: ['held'] })).not.toBe(stripSvg({ ...view }))
+  expect(stripSvg({ ...view, damage: 'down', life: { mode: 'resting' }, upgrades: ['held'] })).not.toContain('#f1a33c')
+  expect(stripAlt({ ...view, upgrades: ['held', 'lean'] })).toContain('Upgrades: the left torch, the stone wall.')
+})
+
+// ---------------------------------------------------------------- sharper advice
+
+import { helpersLine, loadoutOf, modelLine, moreLines, toolsLine } from '../hooks/advice'
+import { statOf } from '../hooks/preflight'
+
+const breakdown = {
+  totalTokens: 64_000,
+  model: 'Opus 5.5',
+  categories: [
+    { name: 'System prompt', tokens: 3_000, kind: 'used' },
+    { name: 'MCP tools', tokens: 21_000, kind: 'used' },
+    { name: 'Messages', tokens: 24_000, kind: 'used' },
+    { name: 'Free space', tokens: 136_000, kind: 'free' },
+  ],
+  mcpTools: [
+    { serverName: 'github', tokens: 9_800, isLoaded: true },
+    { serverName: 'linear', tokens: 4_400, isLoaded: true },
+    { serverName: 'github', tokens: 7_200, isLoaded: true },
+    { serverName: 'unused', tokens: 50_000, isLoaded: false },
+  ],
+}
+const stat = (real: number, agents = 0, agentReal?: number) => ({ at: 0, real, chars: 100, reads: 0, agents, skillTokens: 0, ...(agentReal === undefined ? {} : { agentReal }) })
+
+test('advice: the loadout sums loaded MCP tools by server, and what is carried besides messages', async () => {
+  const l = loadoutOf(breakdown)!
+  expect(l.mcp).toBe(21_400)
+  expect(l.servers).toEqual([['github', 17_000], ['linear', 4_400]])
+  expect(l.carried).toBe(40_000)
+  expect(l.parts.map(([n]) => n)).toEqual(['System prompt', 'MCP tools', 'Messages'])
+  expect(loadoutOf({})).toBe(null)
+})
+
+test('advice: Tools watches MCP weight and names the heaviest server', async () => {
+  const t = toolsLine(loadoutOf(breakdown))!
+  expect(t.state).toBe('problem')
+  expect(t.fact).toContain('2 MCP servers carry 21k of 64k context (33%)')
+  expect(t.todo.join(' ')).toContain('Heaviest: github, 17k.')
+  const light = toolsLine(loadoutOf({ ...breakdown, mcpTools: [{ serverName: 'x', tokens: 1_000, isLoaded: true }] }))!
+  expect(light.state).toBe('ok')
+  expect(toolsLine(null)).toBe(null)
+})
+
+test('advice: Model hints at a lighter model only for Opus on small asks, after enough prompts', async () => {
+  const small = Array.from({ length: 8 }, () => stat(12_000))
+  expect(modelLine('Opus 5.5', small)!.state).toBe('watch')
+  expect(modelLine('Opus 5.5', small)!.todo[0]).toContain('/model sonnet')
+  expect(modelLine('Sonnet 5.5', small)!.state).toBe('ok')
+  expect(modelLine('Opus 5.5', Array.from({ length: 8 }, () => stat(90_000)))!.state).toBe('ok')
+  expect(modelLine('Opus 5.5', small.slice(0, 3))!.fact).toContain('Too few')
+  expect(modelLine(undefined, small)).toBe(null)
+})
+
+test('advice: Helpers flags prompts whose subagents cost more than the main answer', async () => {
+  expect(helpersLine([stat(10_000)])).toBe(null)
+  const ok = helpersLine([stat(100_000, 1, 20_000)])!
+  expect(ok.state).toBe('ok')
+  const heavy = helpersLine([stat(100_000, 2, 70_000), stat(50_000, 1, 10_000), stat(60_000, 3, 52_000)])!
+  expect(heavy.state).toBe('watch')
+  expect(heavy.word).toBe('2 of 3')
+  expect(heavy.fact).toContain('up to 70k')
+  expect(moreLines({ loadout: loadoutOf(breakdown), history: [stat(100_000, 2, 70_000)] }).map(l => l.label)).toEqual(['Tools', 'Model', 'Helpers'])
+})
+
+test('a prompt keeps what its subagents spent, in its number-only history', async () => {
+  const s = statOf({ at: 1, real: 90_000, text: 'x', trail: { ...newTrail(), agents: 2, agentReal: 60_000 } })
+  expect(s.agentReal).toBe(60_000)
+})
+
+// ---------------------------------------------------------------- polish
+
+import { HIT_AT_MS, hitClip, hitTier } from '../hooks/sound'
+
+test('sound: one clip per tier, played as the strike lands', async () => {
+  expect(hitTier(12_000)).toBe('small')
+  expect(hitTier(79_999)).toBe('small')
+  expect(hitTier(80_000)).toBe('big')
+  expect(hitTier(199_999)).toBe('big')
+  expect(hitTier(200_000)).toBe('horror')
+  expect(hitClip(250_000)).toBe('assets/sounds/hit-horror.wav')
+  expect(HIT_AT_MS).toBeGreaterThan(0)
+  expect(HIT_AT_MS).toBeLessThan(BLOW_MS)
 })

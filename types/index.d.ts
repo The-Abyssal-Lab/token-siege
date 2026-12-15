@@ -38,6 +38,8 @@ export type Trail = {
   /** Context tokens when the prompt started. */
   contextAtStart?: number
   skills: SkillUse[]
+  /** Real tokens the subagents spent, of the prompt's whole real; absent on blows from before it was kept. */
+  agentReal?: number
 }
 
 /** One hit on the tower: one prompt's whole cost. */
@@ -101,7 +103,7 @@ export type Life = {
 
 /** One tile of the Battle plan. */
 export type AdviceLine = {
-  label: 'Context' | 'Cache' | 'Pattern' | 'Reserve' | 'Rules'
+  label: 'Context' | 'Cache' | 'Pattern' | 'Reserve' | 'Rules' | 'Tools' | 'Model' | 'Helpers'
   /** Is anything wrong: fine, worth watching, or a problem to act on. */
   state: 'ok' | 'watch' | 'problem'
   /** The verdict in a word or two: "High", "Warm", "6 of 24", "18% left". */
@@ -112,9 +114,27 @@ export type AdviceLine = {
   todo: string[]
 }
 
+/** What the context carries before a word is typed (hooks/advice.ts), from the context breakdown. */
+export type Loadout = {
+  /** Tokens in the context, and those not from the conversation's messages. */
+  total: number
+  carried: number
+  /** The loaded MCP tools' tokens, and per server, the heaviest first. */
+  mcp: number
+  servers: [string, number][]
+  /** The breakdown's used rows, as /context lists them: [name, tokens]. */
+  parts: [string, number][]
+  /** The model, as /model shows it. */
+  model: string
+}
+
 /** The Battle plan "Prepare for attack" makes, locally. */
 export type Plan = {
   lines: AdviceLine[]
+  /** The sharper advice (hooks/advice.ts): Tools, Model and Helpers, each when it has something to read. */
+  more?: AdviceLine[]
+  /** The context's loadout, when the breakdown could be had. */
+  loadout?: Loadout
   /** How many past prompts the pattern read. */
   sample: number
   /** Always local: the check uses no AI and spends no tokens. */
@@ -157,6 +177,46 @@ export type PatternsAi =
   | { state: 'answered'; patterns: LogPattern[]; start?: string; none?: string; used: number; count: number; newestId: string }
   | { state: 'failed'; why: string }
 
+/**
+ * What the strip draws from the forecast and the 7-day window, coarse on
+ * purpose (hooks/forecast.ts): minutes until the tower falls at this window's
+ * pace, when that comes before the reset, and the share of the week left.
+ */
+export type Outlook = { fallsInMin?: number; weekLeft?: number }
+
+/** One day of the Chronicle (hooks/chronicle.ts): numbers only, never a prompt's text. */
+export type ChronicleDay = {
+  /** "2026-12-15", local time. */
+  day: string
+  prompts: number
+  real: number
+  blocked: number
+  /** Prompts of 100k real tokens and more, and of 200k and more. */
+  heavy: number
+  horrors: number
+  /** Prompts the local re-prompt check called vague, or many tasks in one. */
+  vague: number
+  mixed: number
+  knockouts: number
+  /** Monster id to prompts it dealt. */
+  monsters: Record<string, number>
+  /** Project folder name, and model name ("Opus"), to real tokens. */
+  projects: Record<string, number>
+  models: Record<string, number>
+}
+
+/** The long history: up to 56 days, the oldest first. */
+export type Chronicle = {
+  days: ChronicleDay[]
+  lastKnockoutAt?: number
+  /** When Find my patterns last answered. */
+  patternsAt?: number
+  /** Achievement id to when it was earned (hooks/achievements.ts); kept for good. */
+  earned?: Record<string, number>
+  /** The live 5-hour window: its reset, its lowest reserve so far and its prompts, for HELD THE LINE. */
+  window?: { resetsAt: string; low: number; prompts: number }
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'token-siege': {
@@ -168,6 +228,14 @@ declare module 'claude-code' {
       blows: Shaped<Blow[]>
       totals: Shaped<Totals>
       learn: Shaped<Learn>
+      /** The 7-day window, when the API reports one. */
+      week: Shaped<Rate | null>
+      /** The knockout forecast and the week, as the strip draws them. */
+      outlook: Shaped<Outlook>
+      /** The hit sounds are on (off unless turned on in the Tower sheet), mirrored from $.store. */
+      isSoundOn: boolean
+      /** The Chronicle: 8 weeks of numbers, mirrored from $.store. */
+      chronicle: Shaped<Chronicle>
       life: Shaped<Life>
       isBusy: boolean
       isStripClosed: boolean

@@ -76,6 +76,7 @@ export type TowerSheetActions = {
   askClear: () => void
   confirmClear: () => void
   cancelClear: () => void
+  toggleSound: () => void
 }
 
 export type TowerLogData = {
@@ -92,6 +93,8 @@ export type TowerLogData = {
   isBusy: boolean
   /** Clear was pressed once: the card asks to confirm. */
   isClearAsked: boolean
+  /** The hit sounds are on; the title row's SOUND button turns them on and off. */
+  isSoundOn?: boolean
   /** The last Battle plan "Prepare for attack" made, or null before the first press. */
   plan: Plan | null
   /** The optional AI deeper read under the plan, or null before it is asked for. */
@@ -137,7 +140,16 @@ const RULE_PX = 2
 const EDGE_PX = 4
 
 /** Each advice line's label colour, as its card's: context blight, cache cyan, pattern gold, reserve pink; rules violet. */
-const ADVICE_COLOR: Record<AdviceLine['label'], string> = { Context: BLIGHT, Cache: CYAN, Pattern: GOLD, Reserve: PINK, Rules: AI_VIOLET }
+const ADVICE_COLOR: Record<AdviceLine['label'], string> = {
+  Context: BLIGHT,
+  Cache: CYAN,
+  Pattern: GOLD,
+  Reserve: PINK,
+  Rules: AI_VIOLET,
+  Tools: '#d65ca9',
+  Model: BEIGE,
+  Helpers: '#7fc8ff',
+}
 
 
 /** The verdict's colour: gold when worth it, dim when not yet, muted when not worth it. */
@@ -207,7 +219,7 @@ export function PixelButton(ui: ElementTable, key: string, word: string, look: B
 }
 
 /** A segmented bar like the strip's: a picture where the surface draws one, else 20 text cells. */
-function Bar(ui: ElementTable, key: string, share: number, color: string, empty: string, alt: string) {
+export function Bar(ui: ElementTable, key: string, share: number, color: string, empty: string, alt: string) {
   // A fixed thin height: the blocks stretch across the row, never taller.
   if (hasSvg(ui)) return <ui.Svg key={key} source={segBar(share, color, empty, 20, INK)} alt={alt} height={BAR_PX} />
   const n = Math.max(0, Math.min(20, Math.round(share * 20)))
@@ -228,9 +240,10 @@ export function Rule(ui: ElementTable) {
 /**
  * A card: a square pixel frame around its fill. Each band is a Box with a
  * fill and a 4 px padding, nested: no borderStyle, which the app draws as a
- * rounded card. The terminal draws the fill alone.
+ * rounded card. The terminal draws the fill alone. With `grow`, every band
+ * grows to fill the box it is in, so cards side by side match in size.
  */
-export function Frame(ui: ElementTable, key: string, inner: unknown, padding: 'xs' | 'md' | 'lg' = 'lg') {
+export function Frame(ui: ElementTable, key: string, inner: unknown, padding: 'xs' | 'md' | 'lg' = 'lg', grow = false) {
   const { Box } = ui
   const fill = (
     <Box key="fill" flexDirection="column" gap="md" padding={padding} backgroundColor={CARD} flexGrow={1}>
@@ -239,13 +252,13 @@ export function Frame(ui: ElementTable, key: string, inner: unknown, padding: 'x
   )
   if (!hasSvg(ui))
     return (
-      <Box key={key} flexDirection="column">
+      <Box key={key} flexDirection="column" flexGrow={grow ? 1 : undefined}>
         {fill}
       </Box>
     )
   return FRAME.reduceRight<unknown>(
     (child, color, i) => (
-      <Box key={i === 0 ? key : `band${i}`} flexDirection="column" padding="xs" backgroundColor={color}>
+      <Box key={i === 0 ? key : `band${i}`} flexDirection="column" padding="xs" backgroundColor={color} flexGrow={grow ? 1 : undefined}>
         {child as never}
       </Box>
     ),
@@ -423,7 +436,8 @@ function PlanTiles(ui: ElementTable, plan: Plan, d: TowerLogData) {
     <Box key="plan" flexDirection="column" gap="md" width="100%">
       {PlanHead(ui, plan)}
       <Box key="tiles" flexDirection="row" flexWrap="wrap" gap="md">
-        {plan.lines.map(line => (
+        {/* The plan's lines, then the sharper advice (variant A, 2026-12-15): Tools, Model and Helpers as tiles too. */}
+        {[...plan.lines, ...(plan.more ?? [])].map(line => (
           <Box key={line.label} flexGrow={1} flexShrink={1} width={d.isNarrow ? '100%' : TILE_WIDTH} minWidth={TILE_MIN_CELLS} flexDirection="column">
             {Frame(ui, 'tile',
               <Box key="inner" flexDirection="column" gap="md">
@@ -471,7 +485,7 @@ export function towerLogPane(table: ElementTable, d: TowerLogData) {
         d.reserve.label,
         RESERVE_COLOR[d.reserve.level],
         Bar(ui, 'bar', (d.reserve.left ?? 0) / 100, PINK, RESERVE_SPENT, `Reserve bar: ${d.reserve.label}`),
-        [d.reserve.detail],
+        [d.reserve.detail, ...d.reserve.outlook],
         MEANING.reserve,
       )}
       {StateCard(
@@ -490,7 +504,7 @@ export function towerLogPane(table: ElementTable, d: TowerLogData) {
   )
   return (
     <Box flexDirection="column" padding="xl" gap="xl" backgroundColor={PANE_BG} minHeight="100%">
-      <Box key="pane-title">
+      <Box key="pane-title" flexDirection="row" justifyContent="space-between" alignItems="center" gap="md">
         {hasSvg(ui) ? (
           Word(ui, 'title', 'TOWER', GOLD, TITLE_DOT, TITLE_SHADOW)
         ) : (
@@ -498,6 +512,8 @@ export function towerLogPane(table: ElementTable, d: TowerLogData) {
             TOWER
           </Text>
         )}
+        {/* The hit sounds, off unless turned on here. */}
+        {PixelButton(ui, 'sound', d.isSoundOn ? 'Sound on' : 'Sound off', d.isSoundOn ? PRIMARY : NORMAL, false, d.act.toggleSound)}
       </Box>
       {/* Centred: on a wide pane the cards grow to fill the row, so nothing moves;
           on a narrow one the tower is alone on its line and stands in the middle. */}

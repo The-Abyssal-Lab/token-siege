@@ -722,7 +722,7 @@ function buildGhost() {
 
 // The strip's button icons, 32x32 pixel art: one cell per pixel, no averaging.
 const UI_ICON = 32
-const UI_ICONS = ['close', 'tower', 'inventory', 'log']
+const UI_ICONS = ['close', 'tower', 'inventory', 'log', 'chronicle']
 
 function buildUi() {
   const icons = UI_ICONS.map(name => {
@@ -738,7 +738,7 @@ function buildUi() {
       `// Generated: do not edit; rerun the script when the pictures change.\n\n` +
       `/** Cells across (and down) one icon. */\n` +
       `export const UI_ICON = ${UI_ICON}\n\n` +
-      `/** Each icon's markup, in cells: close (crossed swords), tower (the Tower sheet), inventory (the Inventory) and log (the Battle log). */\n` +
+      `/** Each icon's markup, in cells: close (crossed swords), tower (the Tower sheet), inventory (the Inventory), log (the Battle log) and chronicle (the Chronicle). */\n` +
       `export const UI_ICONS = {\n` +
       icons.map(({ name, v }) => `  ${name}: '${v.markup}',\n`).join('') +
       `} as const\n`,
