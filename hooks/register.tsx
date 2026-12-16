@@ -791,7 +791,7 @@ export const register: Register = on => {
             <Svg key="ts-close-icon" source={tileSvg('close')} alt="Close Token Siege" width={TILE_W} height={TILE_H} />
             <Box position="absolute" top={0} left={0} right={0} bottom={0}>
               <Button key="ts-close" plain hover={NO_HOVER} onPress={() => void closeSiege($)}>
-                <Text size="title" color="transparent" hover={NO_HOVER}>{BLANK}</Text>
+                <Text size="body" color="transparent" hover={NO_HOVER}>{BLANK}</Text>
               </Button>
             </Box>
           </Box>
@@ -799,7 +799,7 @@ export const register: Register = on => {
             <Svg key="ts-tower-icon" source={tileSvg('tower')} alt="Open the Tower" width={TILE_W} height={TILE_H} />
             <Box position="absolute" top={0} left={0} right={0} bottom={0}>
               <Button key="ts-tower" plain hover={NO_HOVER} onPress={() => void togglePane($, PANES.tower)}>
-                <Text size="title" color="transparent" hover={NO_HOVER}>{BLANK}</Text>
+                <Text size="body" color="transparent" hover={NO_HOVER}>{BLANK}</Text>
               </Button>
             </Box>
           </Box>
@@ -807,7 +807,7 @@ export const register: Register = on => {
             <Svg key="ts-inventory-icon" source={tileSvg('inventory')} alt="Open the Inventory" width={TILE_W} height={TILE_H} />
             <Box position="absolute" top={0} left={0} right={0} bottom={0}>
               <Button key="ts-items" plain hover={NO_HOVER} onPress={() => void togglePane($, PANES.inventory)}>
-                <Text size="title" color="transparent" hover={NO_HOVER}>{BLANK}</Text>
+                <Text size="body" color="transparent" hover={NO_HOVER}>{BLANK}</Text>
               </Button>
             </Box>
           </Box>
@@ -815,7 +815,7 @@ export const register: Register = on => {
             <Svg key="ts-log-icon" source={tileSvg('log')} alt="Open the Battle log" width={TILE_W} height={TILE_H} />
             <Box position="absolute" top={0} left={0} right={0} bottom={0}>
               <Button key="ts-log" plain hover={NO_HOVER} onPress={() => void togglePane($, PANES.log, () => logAttack($, null))}>
-                <Text size="title" color="transparent" hover={NO_HOVER}>{BLANK}</Text>
+                <Text size="body" color="transparent" hover={NO_HOVER}>{BLANK}</Text>
               </Button>
             </Box>
           </Box>
@@ -823,7 +823,7 @@ export const register: Register = on => {
             <Svg key="ts-chronicle-icon" source={tileSvg('chronicle')} alt="Open the Chronicle" width={TILE_W} height={TILE_H} />
             <Box position="absolute" top={0} left={0} right={0} bottom={0}>
               <Button key="ts-chronicle" plain hover={NO_HOVER} onPress={() => void togglePane($, PANES.chronicle)}>
-                <Text size="title" color="transparent" hover={NO_HOVER}>{BLANK}</Text>
+                <Text size="body" color="transparent" hover={NO_HOVER}>{BLANK}</Text>
               </Button>
             </Box>
           </Box>

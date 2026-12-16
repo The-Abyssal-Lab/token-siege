@@ -1285,7 +1285,8 @@ test('forecast: the strip warns only while it will fall, red when close; the wee
   const far = barsForTest({ ...view, fallsInMin: 100, weekLeft: 41 })
   expect(far).toContain('TOWER FALLS IN ~1H 40M')
   expect(far).toContain('#f18acb')
-  expect(far).toContain('WEEK 41%')
+  // The week's share is not drawn on the strip (removed 2026-12-16).
+  expect(far).not.toContain('WEEK')
   const near = barsForTest({ ...view, fallsInMin: 18 })
   expect(near).toContain('TOWER FALLS IN ~18M')
   expect(near).toContain('#ff5c5c')

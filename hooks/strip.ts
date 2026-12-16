@@ -107,7 +107,6 @@ const WARD_LIT = '#5fd3dc'
 const WARD_EMPTY = '#2f5960'
 const LABEL_DIM = '#a45de0'
 const WARD_COLD_LABEL = '#8fb3b8'
-const WEEK_GOLD = '#e8c860'
 /** The warning turns red once the fall is this close. */
 const FALL_RED_MIN = 30
 const FALL_PINK = '#f18acb'
@@ -118,7 +117,7 @@ const FALL_RED = '#ff5c5c'
  * and the cache ward (cyan: the pips left of 20 while warm), top center, each
  * with a word so they read without colour.
  */
-function barsSvg(hp: number | null, steps: number, weekLeft: number | undefined): string {
+function barsSvg(hp: number | null, steps: number): string {
   const frame = (y: number, h: number) =>
     `<rect x="${BAR_X - 1}" y="${y - 1}" width="${BAR_W + 2}" height="${h + 2}" fill="${BAR_FRAME}" stroke="${BAR_EDGE}" stroke-width="0.5"/>`
   const label = (y: number, size: number, color: string, words: string) =>
@@ -138,12 +137,7 @@ function barsSvg(hp: number | null, steps: number, weekLeft: number | undefined)
     `<rect x="${BAR_X}" y="${WARD_Y}" width="${BAR_W}" height="${WARD_H}" fill="${WARD_EMPTY}"/>` +
     (isWarm ? `<rect x="${BAR_X}" y="${WARD_Y}" width="${lit.toFixed(2)}" height="${WARD_H}" fill="${WARD_LIT}"/>` : '') +
     label(WARD_Y + 2.4, 3.2, isWarm ? WARD_LIT : WARD_COLD_LABEL, isWarm ? 'WARD WARM' : 'WARD COLD')
-  // The 7-day window, a gold word left of the reserve: a slower siege, not this tower's health.
-  const week =
-    weekLeft === undefined
-      ? ''
-      : `<text x="${BAR_X - 3}" y="${RESERVE_Y + 3.6}" text-anchor="end" font-size="3.4" fill="${WEEK_GOLD}" font-family="monospace" font-weight="bold" stroke="#000" stroke-width="0.4" paint-order="stroke">WEEK ${weekLeft}%</text>`
-  return reserve + ward + week
+  return reserve + ward
 }
 
 function banner(life: Life, damage: Damage, resetsAt: string | undefined, fallsInMin: number | undefined): string {
@@ -185,7 +179,7 @@ function towerKey(v: StripView): string {
 
 /** Everything the bars layer is drawn from. */
 function barsKey(v: StripView): string {
-  return [v.hp, v.shieldSteps, v.damage, v.life.mode, v.resetsAt ?? '', v.fallsInMin ?? '', v.weekLeft ?? ''].join('|')
+  return [v.hp, v.shieldSteps, v.damage, v.life.mode, v.resetsAt ?? '', v.fallsInMin ?? ''].join('|')
 }
 
 /** An Svg the size of the strip: wider than any band, the surface shrinks it to the band's full width. */
@@ -221,7 +215,7 @@ export function stripSvg(view: StripView): string {
 export function barsLayerSvg(view: StripView): string {
   const key = barsKey(view)
   if (barsCache?.key !== key) {
-    barsCache = { key, svg: layer(barsSvg(view.hp, view.shieldSteps, view.weekLeft) + banner(view.life, view.damage, view.resetsAt, view.fallsInMin)) }
+    barsCache = { key, svg: layer(barsSvg(view.hp, view.shieldSteps) + banner(view.life, view.damage, view.resetsAt, view.fallsInMin)) }
   }
   return barsCache.svg
 }
@@ -244,9 +238,8 @@ export function stripAlt(view: StripView): string {
 export function barsAlt(view: StripView): string {
   const reserve = view.hp === null ? 'no reading yet' : `${Math.round(view.hp)}% left`
   const ward = view.shieldSteps > 0 ? `cache ward warm, ${view.shieldSteps} of ${SHIELD_STEPS}` : 'cache ward cold'
-  const week = view.weekLeft === undefined ? '' : ` Week ${view.weekLeft}% left.`
   const falls = view.fallsInMin === undefined ? '' : ` At this pace the tower falls in about ${fmtMin(view.fallsInMin).toLowerCase()}.`
-  return `5-hour reserve ${reserve}, ${ward}.${week}${falls}`
+  return `5-hour reserve ${reserve}, ${ward}.${falls}`
 }
 
 /** What a reader hears for the hit's layer. */

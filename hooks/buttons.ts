@@ -56,9 +56,11 @@ export function tileSvg(name: IconName): string {
 
 /**
  * What each Button shows: blank braille cells, invisible but not trimmed away,
- * so the Button laid over its tile has something to be pressed on.
+ * so the Button laid over its tile has something to be pressed on. One blank,
+ * in body text: the tiles are ~43 px and the Button pads its text, so even
+ * blankFor(TILE_W)'s three blanks overflow and the app draws "…" over the tile.
  */
-export const BLANK = '⠀⠀'
+export const BLANK = '⠀'
 
 /**
  * No hover look on the tiles: the pointer would otherwise invert the blank
