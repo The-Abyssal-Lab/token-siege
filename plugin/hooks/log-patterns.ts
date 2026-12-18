@@ -2,7 +2,7 @@
 // repeat in the prompts the log lists, what each one cost, and a cheaper way
 // to ask. The rules are the token-siege-identify-prompt-pattern skill's, for
 // the log's blows only. One press asks; the button says about how much it
-// takes. Pure: the caller makes the call (actions.ts).
+// takes. Pure: the caller makes the call (register.tsx).
 //
 // Every function here takes the blows as the log lists them, newest first;
 // the AI sees them oldest first, numbered, and names patterns by number, so

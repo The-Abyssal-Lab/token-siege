@@ -1,6 +1,6 @@
 // The Battle log's WHY?: why one blow cost what it did, with an analogy and a
 // tip. One press on WHY? asks it: the button says who is asked and about how
-// much it takes. Pure: the caller makes the call (actions.ts).
+// much it takes. Pure: the caller makes the call (register.tsx).
 
 import type { Blow } from '../types'
 

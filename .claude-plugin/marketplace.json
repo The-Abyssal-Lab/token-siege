@@ -1,0 +1,11 @@
+{
+  "name": "token-siege",
+  "owner": { "name": "The Abyssal Lab" },
+  "plugins": [
+    {
+      "name": "token-siege",
+      "source": "./plugin",
+      "description": "Turns your Claude usage into a pixel-art tower-defense game: every prompt sends a monster at your tower."
+    }
+  ]
+}
