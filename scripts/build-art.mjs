@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url'
 
 import { decodePng, pngToVector, quantize, toPaths, toRuns } from './png-to-vector.mjs'
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+// The plugin's own folder: its pictures in assets/, its generated art in hooks/.
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin')
 /** What one Svg may hold, by the surface's rule. */
 const SVG_LIMIT = 131072
 

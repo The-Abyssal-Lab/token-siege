@@ -7,11 +7,6 @@
 // (its skills/ folder, wherever the session is: the PLUGIN section, variant C,
 // 2026-12-08). Built-in, MCP and other plugins' skills are left out.
 
-import type { EngineInterface } from 'claude-code'
-
-import { type Exists, type SkillCheck, skillCheck, skillRefs } from './skill-check'
-
-type $ = EngineInterface
 
 export type InventorySource = 'mine' | 'project' | 'plugin'
 
@@ -102,18 +97,6 @@ export function skillFileCandidates(item: InventoryItem, places: SkillPlaces): s
 /** A skill's file as read: its path and text, or every place looked in. */
 export type SkillFile = { path: string; text: string } | { path: null; tried: string[] }
 
-/** The folders to look in, from the session and its environment. */
-export async function skillPlaces($: $): Promise<SkillPlaces> {
-  const config = await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)
-  const home = (await $.env.get('HOME').catch(() => undefined)) ?? (await $.env.get('USERPROFILE').catch(() => undefined))
-  const root = await $.session.root().catch(() => null)
-  return {
-    configDir: config ?? (home === undefined ? null : `${home.replace(/[\\/]+$/, '')}/.claude`),
-    root,
-    pluginRoot: $.plugin.root,
-  }
-}
-
 /** A path made short to show: inside the project as ./…, in the user's folder as ~/.claude/…. */
 export function shownPath(path: string, places: SkillPlaces): string {
   const p = path.replace(/\\/g, '/')
@@ -124,93 +107,6 @@ export function shownPath(path: string, places: SkillPlaces): string {
     if (dir !== null && isInside(p, dir)) return `${as}${p.slice(dir.replace(/\\/g, '/').replace(/\/+$/, '').length)}`
   }
   return p
-}
-
-/** Finds and reads a skill's SKILL.md. Read-only: nothing is ever written. */
-export async function readSkillFile($: $, item: InventoryItem, places?: SkillPlaces): Promise<SkillFile> {
-  const tried = skillFileCandidates(item, places ?? (await skillPlaces($)))
-  for (const path of tried) {
-    const text = await $.fs.read(path).then(
-      t => (typeof t === 'string' ? t : null),
-      () => null,
-    )
-    if (text !== null) return { path, text }
-  }
-  return { path: null, tried }
-}
-
-/**
- * Reads a skill and runs the check on it: every path it names is looked up
- * next to the skill and in the project. Read-only; no AI, no tokens.
- */
-export async function checkSkill($: $, item: InventoryItem): Promise<SkillCheck> {
-  const places = await skillPlaces($)
-  const read = await readSkillFile($, item, places)
-  const root = places.root
-  const projectName = root === null ? null : (root.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? null)
-  const listingTokens = item.tokens
-  if (read.path === null) return skillCheck({ name: item.name, origin: item.origin, file: null, tried: read.tried, listingTokens, projectName, exists: {} })
-  const dir = read.path.replace(/[\\/][^\\/]*$/, '')
-  const refs = skillRefs(read.text)
-  const isThere = (p: string) => $.fs.stat(p).then(() => true, () => false)
-  const exists: Exists = {}
-  for (const r of refs.bundled) {
-    const rel = r.path.replace(/^\.\//, '').replace(/\/$/, '')
-    exists[r.path] = { skill: await isThere(`${dir}/${rel}`), project: root === null ? false : await isThere(`${root}/${rel}`) }
-  }
-  return skillCheck({ name: item.name, origin: item.origin, file: read, shownPath: shownPath(read.path, places), listingTokens, projectName, exists })
-}
-
-/**
- * The skills found on disk, as the breakdown would list them: every folder of
- * a skills/ folder that holds a SKILL.md. The breakdown leaves out skills only
- * the user can run (`disable-model-invocation: true`, as token-siege-reprompt),
- * since Claude never loads them; the Inventory shows them all the same.
- * Token Siege's own folder is always looked in, wherever the session is.
- */
-export async function diskSkills($: $, places: SkillPlaces, ownPlugin?: string): Promise<ListedSkill[]> {
-  const dirs: [string | null, Omit<ListedSkill, 'name'>][] = [
-    [places.configDir, { source: 'userSettings' }],
-    [places.root === null ? null : `${places.root.replace(/[\\/]+$/, '')}/.claude`, { source: 'projectSettings' }],
-    [ownPlugin === undefined ? null : places.pluginRoot, { source: 'plugin', pluginName: ownPlugin }],
-  ]
-  const out: ListedSkill[] = []
-  for (const [dir, as] of dirs) {
-    if (dir === null) continue
-    const skills = `${dir.replace(/[\\/]+$/, '')}/skills`
-    const entries = await $.fs.list(skills).catch(() => [])
-    for (const e of entries) {
-      if (e.kind !== 'dir') continue
-      const has = await $.fs.stat(`${skills}/${e.name}/SKILL.md`).then(() => true, () => false)
-      if (has) out.push({ name: e.name, ...as })
-    }
-  }
-  return out
-}
-
-/** The session's inventory; null when the breakdown can't be had. */
-export async function readInventory($: $): Promise<Inventory | null> {
-  const usage = await $.session.usage({ breakdown: 'summary' }).catch(() => null)
-  const skills = usage?.context.breakdown?.skills?.skillFrontmatter
-  if (!usage?.context.breakdown) return null
-  const places = await skillPlaces($)
-  // Token Siege's own skills show wherever the session is, not only in its own folder.
-  const ownPlugin = $.plugin.name
-  // Listed skills first, so a skill in both keeps its listing tokens.
-  return inventoryOf([...(skills ?? []), ...(await diskSkills($, places, ownPlugin))], ownPlugin, await isOwnProject($, places))
-}
-
-/**
- * Whether the session works on Token Siege itself: the plugin's folder is in
- * the project, or the project is a checkout of it (a worktree: it holds the
- * dev skills' own files).
- */
-async function isOwnProject($: $, places: SkillPlaces): Promise<boolean> {
-  if (places.root === null) return false
-  if (isInside(places.pluginRoot, places.root)) return true
-  const root = places.root.replace(/[\\/]+$/, '')
-  for (const name of DEV_SKILLS) if (await $.fs.stat(`${root}/skills/${name}/SKILL.md`).then(() => true, () => false)) return true
-  return false
 }
 
 /** A skill a prompt used, with its Inventory item, or null when the Inventory doesn't list it (built-in, another plugin's). */

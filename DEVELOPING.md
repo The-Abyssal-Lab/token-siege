@@ -1,23 +1,24 @@
 # Developing Token Siege
 
-Notes for anyone working on the code. For what the game does, see the [README](README.md); for every button and threshold, see the [Guide](docs/GUIDE.md).
+Notes for anyone working on the code. For what the game does, see the [README](plugin/README.md); for every button and threshold, see the [Guide](plugin/docs/GUIDE.md).
+
+The plugin itself is the `plugin/` folder: that is what installs and what goes to the plugin directory. Everything else here (`scripts/`, `reference/`, `docs/strip.svg`, the design skill in `.claude/skills/`, this file) is for working on it and never ships.
 
 ## Run, test and build
 
-Load your working copy as a plugin (see [Install](README.md#install)). In an interactive session the folder is watched, so saving a file reloads the mod.
+Load your working copy with `claude --plugin-dir plugin`, or, for every session, name the full path of `plugin/` in `CLAUDE_CODE_PLUGIN_DIRS` in the `env` block of your Claude Code settings. In an interactive session the folder is watched, so saving a file reloads the mod.
 
 ```sh
-claude plugin validate <folder>
-claude plugin test <folder>
-node scripts/build-art.mjs   # after changing a picture in assets/
+claude plugin validate plugin
+claude plugin test plugin
+node scripts/build-art.mjs   # after changing a picture in plugin/assets/
 ```
 
 ## Files
 
 ```
 hooks/
-  register.tsx  events: prompts, requests, tool calls, compactions, the strip, /tower, /inventory, /battle-log, /chronicle and the panes
-  actions.ts    the panes' buttons: rest, warm up, compact, clear, prepare for attack and the AI read; the Battle log's WHY?, Re-prompt it and Find my patterns; the prompt history
+  register.tsx  every hook and every call on $: events (prompts, requests, tool calls, compactions), the strip, /tower, /inventory, /battle-log, /chronicle, the panes and their buttons (rest, warm up, compact, clear, prepare for attack and the AI read; the Battle log's WHY?, Re-prompt it and Find my patterns; the prompt history), and the Inventory's file reads. The directory asks that $ only goes to functions in this file, so the other files stay pure
   views.tsx     the Tower sheet (framed cards, pixel buttons, Battle plan) and the knocked-out pane
   battle-log.tsx  the Battle log: Your habits, a card per blow, its details, WHY? and Re-prompt it
   background.ts  the background tasks at work: their starts, their ends, the turn-end check (pure)
@@ -72,13 +73,13 @@ hooks/
 scripts/
   png-to-vector.mjs  turns a pixel-art PNG into SVG paths (no dependencies)
   build-art.mjs      regenerates hooks/scenery.ts, hooks/tower-art.ts, hooks/goblin-art.ts, hooks/poison-bee-art.ts, hooks/skeleton-warrior-art.ts, hooks/spider-art.ts, hooks/stone-golem-art.ts, hooks/skeleton-king-art.ts, hooks/abyssal-horror-art.ts, hooks/ghost-art.ts and hooks/ui-art.ts from assets/
-  install.ps1        adds the folder to CLAUDE_CODE_PLUGIN_DIRS in the user's settings (Windows), -Uninstall takes it out
-  install.sh         the same for macOS and Linux (node or python3 edits the JSON), --uninstall
 types/index.d.ts  the state contract
 assets/sounds/  the three hit sounds (8-bit WAVs, made by a script, not samples)
 tests/          unit tests for the pure modules, and UI tests through the test kit
 reference/v1/   the v1 monsters and panes, not loaded (see REFERENCE.md)
 ```
+
+The paths in this map are inside `plugin/`, except `scripts/` and `reference/`.
 
 ## Pictures on the strip
 

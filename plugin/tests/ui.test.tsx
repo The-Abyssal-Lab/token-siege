@@ -264,14 +264,14 @@ test('the Inventory lists your own and the project skills, and a slot opens its 
       'Edit `hooks/tower-art.ts` and `assets/old/tower.png` with care, keeping the palette and pixel scale consistent everywhere.\n'.repeat(5),
   }
   on('session.root', () => ({ value: 'C:/repo' }))
-  on('env.get', ((_$: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? 'C:/home' : undefined })) as never)
   on('session.usage', ((_$: unknown, e: { breakdown?: string }, next: (...a: unknown[]) => unknown) =>
     e.breakdown === 'summary'
       ? {
           value: {
             context: {
               breakdown: {
-                memoryFiles: [],
+                // Your own CLAUDE.md: its folder is where your own skills are.
+                memoryFiles: [{ path: 'C:/home/.claude/CLAUDE.md', type: 'User', tokens: 40 }],
                 skills: {
                   totalSkills: 3,
                   includedSkills: 3,
@@ -370,10 +370,9 @@ test('the Inventory lists your own and the project skills, and a slot opens its 
   }
 })
 
-test('the Inventory also shows skills on disk that the breakdown leaves out, as typed-only ones are', async ($, on) => {
+test('the Inventory also shows skills on disk that the breakdown leaves out, as typed-only ones are', { options: { claudeConfigDir: 'C:/home/.claude' } }, async ($, on) => {
   engine(on)
   on('session.root', () => ({ value: 'C:/repo' }))
-  on('env.get', ((_$: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? 'C:/home' : undefined })) as never)
   on('session.usage', ((_$: unknown, e: { breakdown?: string }, next: (...a: unknown[]) => unknown) =>
     e.breakdown === 'summary'
       ? { value: { context: { breakdown: { memoryFiles: [], skills: { skillFrontmatter: [{ name: 'tidy', source: 'userSettings', tokens: 120 }] } } } } }
@@ -421,7 +420,6 @@ test("Token Siege's skills show in PLUGIN in any project, its visual-design skil
   engine(on)
   let root = 'C:/other'
   on('session.root', () => ({ value: root }))
-  on('env.get', (() => ({ value: undefined })) as never)
   const plugin = (name: string, tokens: number) => ({ name: `token-siege:${name}`, source: 'plugin', pluginName: 'token-siege', tokens })
   on('session.usage', ((_$: unknown, e: { breakdown?: string }, next: (...a: unknown[]) => unknown) =>
     e.breakdown === 'summary'

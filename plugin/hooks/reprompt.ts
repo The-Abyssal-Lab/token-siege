@@ -3,7 +3,7 @@
 // - the local check that says whether a prompt is worth asking about. It runs
 //   here, with no AI and no tokens, so asking and refusing are free;
 // - the question to the AI, its estimate and its answer, only for when the
-//   person asks. The caller makes the call (actions.ts).
+//   person asks. The caller makes the call (register.tsx).
 // The rewriting rules follow skills/token-siege-reprompt/SKILL.md: change both.
 
 import type { Blow } from '../types'

@@ -18,7 +18,7 @@ The user approves every visual change by looking at it, never from a description
      `node --import ./.claude/preview/node-hooks.mjs --experimental-strip-types --no-warnings .claude/preview/strip-preview.mts <your-variants.mts>`
    - For art built by `scripts/build-art.mjs` (tower, scenery), copy the current generated file to the scratchpad first, render each variant's settings, and show them side by side the same way.
    - For the Tower sheet, never hand-draw a mockup: run `node .claude/preview/pane-preview.mjs [variant-dir ...]`. It mounts the REAL pane code through the engine's test kit (`pane-dump.test.tsx`, seeded with the reference screenshot's readings) and renders the drawn tree with the desktop's measured sizes, beside `ref-tower-sheet.png`, into `.claude/preview/pane.html`. A variant is a folder holding `NOTE.txt` (one line) and `hooks/` with the files it replaces (e.g. `hooks/views.tsx`). Check "Now" still matches the screenshot before showing variants; when the app changes, ask for a new screenshot and re-measure the constants at the top of `pane-preview.mjs`.
-   - What the desktop really draws (seen in the app): text only in the system font, `borderStyle` as a 1 px rounded card, every Button as a native rounded button, and a Button's `label` in place of its children. Pixel-art looks (pixel words, square frames, pixel buttons) have to be pictures (`Svg`); a pressable pixel button is an `Svg` with a blank `plain` Button laid over it, as the strip's CLOSE / TOWER tiles do (hooks/buttons.ts).
+   - What the desktop really draws (seen in the app): text only in the system font, `borderStyle` as a 1 px rounded card, every Button as a native rounded button, and a Button's `label` in place of its children. Pixel-art looks (pixel words, square frames, pixel buttons) have to be pictures (`Svg`); a pressable pixel button is an `Svg` with a blank `plain` Button laid over it, as the strip's CLOSE / TOWER tiles do (plugin/hooks/buttons.ts).
    - For the knocked-out pane, write a small HTML mockup into `.claude/preview/preview.html` with the four variants, and say plainly that it is a mockup, not the app's own rendering. Size it the way the app does (see "Pane sizes are cells" below), with `.claude/preview/pane-units.mjs`.
 3. **Open it in the browser pane**: start the `design-preview` server from `.claude/launch.json` (it serves `.claude/preview/` on port 4931), reload, and take a screenshot. Check it yourself first: readable at actual size, nothing overlapping, and the rules under "Review before delivery".
 4. **Ask the user to pick** with one question: options A, B, C and D (each with its one-line note), plus "none of these" through Other. Wait for the answer.
@@ -38,7 +38,7 @@ In the app, every plain number on a pane's `Box` (`width`, `minWidth`, `height`,
 
 ### Pane conventions (the Tower sheet is the model)
 
-Every pane (Tower, Inventory, and any drawer or new tab) looks like the Tower sheet. Reuse its helpers in `hooks/views.tsx`; do not invent a second style.
+Every pane (Tower, Inventory, and any drawer or new tab) looks like the Tower sheet. Reuse its helpers in `plugin/hooks/views.tsx`; do not invent a second style.
 
 - **Pane:** `PANE_BG` on the root Box, `padding="xl"`, `gap="xl"` between blocks.
 - **Pane title:** `Word(ui, 'title', 'NAME', GOLD, TITLE_DOT, TITLE_SHADOW)`: the pixel font, gold, 4 px dots, violet shadow. Text in the terminal.

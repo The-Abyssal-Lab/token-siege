@@ -1,6 +1,6 @@
 // "More tips with Haiku" in the skill drawer: one press runs it, and the
 // button itself says roughly what it costs.
-// Pure: the caller reads the file and the project's file list (actions.ts).
+// Pure: the caller reads the file and the project's file list (register.tsx).
 // It sends the SKILL.md, the project's name and its top-level file names,
 // never a file's contents beyond the skill itself.
 

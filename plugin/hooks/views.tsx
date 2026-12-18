@@ -65,7 +65,7 @@ export const NORMAL: ButtonLook = { fill: '#2b2f5a', light: '#4a4f8a', shade: '#
 export const PRIMARY: ButtonLook = { fill: '#7544a8', light: '#a45de0', shade: '#44245f', edge: INK, text: '#ffffff' }
 export const PREPARE: ButtonLook = { fill: '#d65ca9', light: PINK, shade: '#7544a8', edge: '#101426', text: '#101426' }
 
-/** What the sheet's buttons do (actions.ts). */
+/** What the sheet's buttons do (register.tsx). */
 export type TowerSheetActions = {
   prepare: () => void
   askAi: () => void
