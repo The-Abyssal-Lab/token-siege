@@ -1,6 +1,9 @@
 {
   "name": "token-siege",
-  "owner": { "name": "The Abyssal Lab" },
+  "owner": {
+    "name": "The Abyssal Lab"
+  },
+  "description": "Token Siege, a Claude Code mod that turns your usage into a pixel-art tower-defense game.",
   "plugins": [
     {
       "name": "token-siege",

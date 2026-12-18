@@ -1357,7 +1357,7 @@ const drawStrip: MatchedHook<'ui.render', { component: 'AbovePrompt' }> = async 
 
 // ---------------------------------------------------------------- hooks: panes
 
-const drawTowerPane: MatchedHook<'ui.render', { component: 'Pane'; requestId: typeof PANES.tower.id }> = async ($, e) => {
+const drawTowerPane: MatchedHook<'ui.render', { component: 'Pane'; requestId: 'ts-tower' }> = async ($, e) => {
   const ui = $.ui.resolve(e)
   // All at once, not one after another: each wheel tick over the pane redraws
   // it, and the wheel waits on this hook (scroll fix, 2026-12-15).
@@ -1415,7 +1415,7 @@ const drawTowerPane: MatchedHook<'ui.render', { component: 'Pane'; requestId: ty
 // The skills this project can load. Read when the tab draws: the breakdown is
 // counted locally (no tokens), so the list follows skills added mid-session.
 // A skill's drawer runs its check when it draws: local file reads, no tokens.
-const drawInventoryPane: MatchedHook<'ui.render', { component: 'Pane'; requestId: typeof PANES.inventory.id }> = async ($, e) => {
+const drawInventoryPane: MatchedHook<'ui.render', { component: 'Pane'; requestId: 'ts-inventory' }> = async ($, e) => {
   const ui = $.ui.resolve(e)
   const offset = e.props.scroll.offset
   const [key, stored, now] = await Promise.all([read($, openSkillA), read($, skillAiA), $.clock.now()])
@@ -1444,7 +1444,7 @@ const drawInventoryPane: MatchedHook<'ui.render', { component: 'Pane'; requestId
   })
 }
 
-const drawChroniclePane: MatchedHook<'ui.render', { component: 'Pane'; requestId: typeof PANES.chronicle.id }> = async ($, e) => {
+const drawChroniclePane: MatchedHook<'ui.render', { component: 'Pane'; requestId: 'ts-chronicle' }> = async ($, e) => {
   const ui = $.ui.resolve(e)
   const chronicle = await read($, chronicleA)
   return chroniclePane(ui, chronicleView(chronicle, await $.clock.now()), e.surface !== 'terminal', {
@@ -1453,7 +1453,7 @@ const drawChroniclePane: MatchedHook<'ui.render', { component: 'Pane'; requestId
   })
 }
 
-const drawLogPane: MatchedHook<'ui.render', { component: 'Pane'; requestId: typeof PANES.log.id }> = async ($, e) => {
+const drawLogPane: MatchedHook<'ui.render', { component: 'Pane'; requestId: 'ts-battle-log' }> = async ($, e) => {
   const ui = $.ui.resolve(e)
   // All at once: each wheel tick over the pane redraws it, and the wheel waits on this hook.
   const [blows, openId, totals, background, attack, why, reprompt, patterns, now] = await Promise.all([
@@ -1500,7 +1500,7 @@ const drawLogPane: MatchedHook<'ui.render', { component: 'Pane'; requestId: type
   })
 }
 
-const drawKoPane: MatchedHook<'ui.render', { component: 'Pane'; requestId: typeof PANES.ko.id }> = async ($, e) => {
+const drawKoPane: MatchedHook<'ui.render', { component: 'Pane'; requestId: 'ts-ko' }> = async ($, e) => {
   const ui = $.ui.resolve(e)
   const life = await read($, lifeA)
   const rate = await read($, rateA)
@@ -1511,7 +1511,11 @@ const drawKoPane: MatchedHook<'ui.render', { component: 'Pane'; requestId: typeo
 
 // ---------------------------------------------------------------- register
 
-/** Each hook, registered on a line of its own; the options are this activation's. */
+/**
+ * Each hook, registered on a line of its own; the options are this activation's.
+ * Each matcher is written out as literal text (the panes' ids too, as in PANES), so
+ * the plugin directory's check can see that no ui.render hook draws AskUserQuestion.
+ */
 export const register: Register = (on, options) => {
   configDirOption = typeof options.claudeConfigDir === 'string' && options.claudeConfigDir.trim() !== '' ? options.claudeConfigDir.trim() : null
   on('session.start', onSessionStart)
@@ -1529,9 +1533,9 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'chronicle' }, onChronicleCommand)
   on('command.run', { command: 'battle-log' }, onBattleLogCommand)
   on('ui.render', { component: 'AbovePrompt' }, drawStrip)
-  on('ui.render', { component: 'Pane', requestId: PANES.tower.id }, drawTowerPane)
-  on('ui.render', { component: 'Pane', requestId: PANES.inventory.id }, drawInventoryPane)
-  on('ui.render', { component: 'Pane', requestId: PANES.chronicle.id }, drawChroniclePane)
-  on('ui.render', { component: 'Pane', requestId: PANES.log.id }, drawLogPane)
-  on('ui.render', { component: 'Pane', requestId: PANES.ko.id }, drawKoPane)
+  on('ui.render', { component: 'Pane', requestId: 'ts-tower' }, drawTowerPane)
+  on('ui.render', { component: 'Pane', requestId: 'ts-inventory' }, drawInventoryPane)
+  on('ui.render', { component: 'Pane', requestId: 'ts-chronicle' }, drawChroniclePane)
+  on('ui.render', { component: 'Pane', requestId: 'ts-battle-log' }, drawLogPane)
+  on('ui.render', { component: 'Pane', requestId: 'ts-ko' }, drawKoPane)
 }
